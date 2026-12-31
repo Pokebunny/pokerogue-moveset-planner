@@ -580,6 +580,8 @@ so the planner:
 
 1. Keeps the three best attacks of each type and category, plus status moves
    and attacks with an effect of their own or that need weather.
+   Moves strictly worse than another it can learn (Defense Curl next to Cotton
+   Guard) are left out, and so is weather that helps nothing it has.
 2. Fills a set one move at a time, once with each boosting or healing
    move and once with neither. Boosting moves are also tried starting from your
    best physical and best special attack.

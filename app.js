@@ -1357,6 +1357,37 @@ function compute() {
   // every set would take minutes, so this fills a set greedily once for each boosting or healing move (none, and each boost with Stored Power too), since a boost
   // changes which attacks are best with it (Stored Power), then swaps single moves in the best few until nothing
   // helps. It looks at a sample of the targets first, and at all of them to finish.
+  // Whether move y is never worth picking over x: no better on any target, in any weather, or in anything else it does
+  const atLeast = (a, b, k) => { for (let i = 0; i < N; i++) if (a[i] * k < b[i] - 1e-12) return false; return true; };
+  const worse = (y, x) => {
+    const Y = all[y], X = all[x], a = ci[y], b = ci[x], up = m => { const v = {a: 0, s: 0, d: 0, f: 0, e: 0}; for (const [ks, n] of m.sc || []) for (const k of ks) v[k] += n; return v; };
+    if (!a !== !b || isHeal(Y) !== isHeal(X)) return false;
+    if (!a && isHeal(Y)) { const h = healArr.get(Y.key), g = healArr.get(X.key); return WS.every(w => g[w] >= h[w]) && WS.some(w => g[w] > h[w]); }
+    if (!a) {
+      if (Y.weather || X.weather || Y.name === 'Growth' || C.A.has('Contrary') || (X.recoil || 0) > (Y.recoil || 0)) return false;
+      const v = up(Y), u = up(X);
+      return Object.keys(v).every(k => u[k] >= v[k]) && Object.keys(v).some(k => u[k] > v[k]);
+    }
+    if (b.variant || a.sk !== b.sk || a.rule || Y.hz || a.scr || ((Y.st || []).length && JSON.stringify(Y.st) !== JSON.stringify(X.st))) return false;
+    if (['a', 's', 'd', 'f', 'e'].some(k => ((b.ub || {})[k] || 0) < ((a.ub || {})[k] || 0))) return false;
+    const oa = a.ub ? a.ob : 1, ob = b.ub ? b.ob : 1;
+    for (const off of [false, true]) {
+      const p = off && a.plain || a.a, q = off && b.plain || b.a;
+      if (p === a.a && q === b.a && off) continue;
+      for (const w of WS) {
+        const m = p[w], n = q[w];
+        if (n.tf > m.tf || n.e.pri < m.e.pri || (n.e.pw || 0) < (m.e.pw || 0) || !atLeast(n.y, m.y, oa / ob) || !atLeast(m.hp, n.hp, 1) || !atLeast(m.koHp, n.koHp, 1) || !atLeast(n.gain, m.gain, 1)) return false;
+      }
+    }
+    // Equally good moves both stay
+    return WS.some(w => !atLeast(a.a[w].y, b.a[w].y, ob / oa));
+  };
+  // Whether a weather move could help anything here: an attack, a healing move, or your own Speed or defenses
+  const weatherHelps = (weather, pool) => {
+    const now = C.fld, w = C.tr ? weather + '|' + C.tr : weather, f = setupFx([], C, w), g = setupFx([], C, now);
+    return f.st.e > g.st.e || f.dm.some((x, k) => x < g.dm[k]) || pool.some(j => isHeal(all[j]) ? healArr.get(all[j].key)[w] > healArr.get(all[j].key)[now]
+      : ci[j] && [ci[j].a, ci[j].plain].some(a => a && (a[w].tf < a[now].tf || !atLeast(a[now].y, a[w].y, 1) || !atLeast(a[w].hp, a[now].hp, 1) || !atLeast(a[w].koHp, a[now].koHp, 1) || !atLeast(a[now].gain, a[w].gain, 1))));
+  };
   const findSets = (fixed, allowed) => {
     const size = Math.max(4, fixed.length), solo = new Map(), kept = {};
     const fits = J => new Set(J.map(moveId)).size === J.length && J.filter(j => isBoost(all[j])).length < 2 && J.filter(j => isHeal(all[j])).length < 2;
@@ -1384,6 +1415,9 @@ function compute() {
       const m = all[j], k = m.type + m.cat;
       return !ci[j] || (kept[k] = (kept[k] || 0) + 1) <= 3 || (m.ub && Object.values(m.ub).some(v => v > 0)) || m.drain || m.pri > 0 || ci[j].scr || OWN_ROW.some(o => m.is[o]) || Object.values(WX_FLAGS).some(o => m.is[o]);
     });
+    // Moves that can't be part of a better set: strictly worse than another, or weather that helps nothing
+    const full = pool;
+    pool = full.filter(y => (all[y].weather ? !C.wx && weatherHelps(all[y].weather, [...full, ...fixed]) : !full.some(x => x !== y && worse(y, x))));
     const starts = [];
     const sup = pool.filter(j => isBoost(all[j]) || isHeal(all[j])), stored = pool.filter(j => all[j].is.stagePower);
     // A boosting move is tried with both your best physical and your best special attack
