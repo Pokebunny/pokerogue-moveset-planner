@@ -28,6 +28,71 @@ A target with several possible abilities is split evenly between them.
 "Walled" means your best hit is under ×1 after STAB and abilities, whatever
 its power.
 
+Three things are then counted for the whole set: how your HP holds up, what
+builds up over a stretch of battles, and what state the target is in. The next
+section covers all three.
+
+## The three systems
+
+### The timeline: what builds up
+
+In PokeRogue your stat changes and the weather last until you switch, faint, or
+reach a trainer battle, mystery encounter or new biome. That stretch is the
+timeline everything that grows or runs out is counted on.
+
+| Targets | Enemies in a stretch | Attacks each | Attacks you get, at median bulk |
+|---|---|---|---|
+| Wild | 3.7 on average, from PokeRogue's encounter rules: 79% of stretches have a second, 62% a third, 22% a sixth | 1.5 | about 3.8 |
+| Tough fights | 5.2, the rest of the team | 1.2 | about 4.6 |
+| One Pokémon | 3 or 4 health bars | 1 | about 3 |
+
+Each turn there's a chance you faint or are forced out, which ends it: 4% plus
+8% divided by your bulk (12% at median bulk; 8% to 20%). Bulk is level-100 HP ×
+average defense against the median, from half to double. An orb's status damage
+adds to it, and Poison Heal takes 4% off.
+
+- **Setting up costs a turn.** It's shared out over the enemies in the stretch,
+  so a boost is worth less when you'd knock them out quickly anyway, and more in
+  a trainer fight. It's also a turn of taking hits.
+- **Weather** covers the attacks made in its turns, not all of them: about
+  three-quarters for a weather move. Setting it up again counts if that's better.
+- **Moxie, Speed Boost, Torch Song and Rage Fist** count at their average over
+  the attacks in a stretch.
+
+### Your HP
+
+Everything that costs or saves HP is counted in one unit: what a median Pokémon
+loses each turn, about a quarter of its HP. What your set loses each turn
+decides how many attacks you get between party heals (every 10 waves, about 15
+attacks): each turn, a 4% chance of being forced out and 8% × the HP lost of
+fainting. Halving the damage you take is worth about ×1.25, taking none ×1.6.
+
+| What | HP it costs or saves |
+|---|---|
+| Damage taken | 1 divided by your bulk, by each target's mix of physical and special hits. Moving first saves the hit on the turn you knock a target out |
+| Defense and Sp. Def changes, screens, weather bulk | Cut that damage |
+| Priority | Saves a hit where you'd otherwise move second, if the attack is strong enough to knock out. Negative priority costs the same way |
+| Recoil | Its share of the damage dealt, against your own HP; not with Rock Head or Magic Guard |
+| Moves that cost HP, Belly Drum | The HP they cost (Belly Drum's is spread over the stretch) |
+| Crash on a miss | Half your HP × the chance to miss |
+| Rough Skin, Iron Barbs | 1/8 of your HP each hit |
+| Glaive Rush | Double damage on about half the hits you take |
+| Draining | A third of what it heals; the rest comes when you're near full HP. Costs like recoil against Liquid Ooze |
+| Status orbs, Solar Power | Their damage each turn |
+
+### The target's condition
+
+Statuses and stat drops only matter while the target is still standing. In the
+wild a third of hits are followed by another on the same target, in a trainer
+fight a sixth, and against a boss all but the last.
+
+- **Statuses** do their damage on those turns, and stop some of the target's:
+  burn half its physical damage, paralysis 40%, sleep and freeze 80%, confusion
+  a third. A flinch stops its hit if you moved first.
+- **Drops to the target's stats** (Lumina Crash) help those later hits.
+- **Hex, Venoshock and the like** double if any attack in the set, or your
+  ability, has already given the target the status.
+
 ## Targets
 
 | Setting | What is scored |
@@ -103,7 +168,6 @@ and Shell Armor block them.
 |---|---|---|
 | Charging, recharging, Burn Up, Double Shock | ×0.5 | A turn lost, or the type used up |
 | Gigaton Hammer, Blood Moon | ×0.75 | Can't be used twice in a row |
-| Glaive Rush | ×0.85 at median bulk (×0.78 to ×0.93) | You take double damage until your next turn |
 | Future Sight, Doom Desire | ×0.6 | Land two turns later |
 | Eruption, Water Spout, Dragon Energy | ×0.85 | Full power only at full HP |
 | Sucker Punch, Thunderclap | ×0.9 | Fail if the target isn't attacking |
@@ -125,7 +189,7 @@ One-hit-KO moves are left out: bosses and higher-level targets are immune.
 | Moves hitting both foes | ×1.05 (×0.95 if they also hit your partner) |
 | Judgment, Multi-Attack | The type of Arceus's or Silvally's form (Normal for anyone else) |
 | Ivy Cudgel, Raging Bull | The mask's or breed's type on Ogerpon and Paldean Tauros |
-| Steel Beam, Mind Blown | Cost half your max HP, counted like recoil (free with Magic Guard) |
+| Steel Beam, Mind Blown | Cost half your max HP (free with Magic Guard; see your HP) |
 | Stored Power, Power Trip | 20 power, plus 20 for each positive stage your set's boosting move and abilities give (Calm Mind: 60, Quiver Dance: 80), on the boosted attacks |
 | Payback | Doubled by the target's chance of moving first |
 | Gyro Ball | 25 × the target's Speed ÷ yours, up to 150, against each target |
@@ -142,7 +206,7 @@ so those moves keep 60 power there.
 
 | Move | Condition in PokeRogue | Counted as |
 |---|---|---|
-| Hex, Infernal Parade | Target has a status (Hex: or Comatose) | Doubled by the chance an earlier hit of the move statused the target (below) |
+| Hex, Infernal Parade | Target has a status (Hex: or Comatose) | Doubled by the chance an earlier hit statused the target (below) |
 | Venoshock, Barb Barrage | Target is poisoned | The same, for poison |
 | Smelling Salts, Wake-Up Slap | Target is paralyzed / asleep (Wake-Up Slap: or Comatose) | The same |
 | Brine | Target under half HP | ×1.3 (×1.5 against one Pokémon, a boss with several health bars) |
@@ -150,12 +214,10 @@ so those moves keep 60 power there.
 | Rage Fist | +50 power for each hit you've taken since you were sent out, up to 350 | Hits build up like your stat stages, across wild battles: about 0.7 a turn (1 against a boss) over the attacks before, plus this turn's if the target moves first. About 120 power on a mid-speed Pokémon against wild targets |
 | Last Respects | +50 power for each of your party that fainted since the last trainer battle or new biome | ×1.25 |
 
-The status is counted only from the move's own effect chance and your ability
-(Toxic Chain, Poison Touch), on the hits you make on the same target before it:
-about 0.25 against wild Pokémon, 0.1 against a trainer's, and 1.25 against a
-boss. Immune targets (by type, ability or your Misty Terrain) don't count.
-Statuses from your other moves aren't counted, so Hex is rated low without a
-status move beside it.
+The status can come from any attack in your set or your ability (Toxic Chain,
+Poison Touch), on the hits you make on the same target before it (see the
+target's condition). Immune targets (by type, ability or your Misty Terrain)
+don't count. Status moves like Toxic aren't suggested, so they aren't counted.
 
 Left at their listed power, as their conditions are rare or can't be planned:
 Lash Out, Stomping Tantrum, Temper Flare, Retaliate and Assurance. Rollout, Ice
@@ -213,13 +275,8 @@ While Terastallized:
 Your chance of moving first is judged against each target from base Speed.
 IVs and natures blur it, so a gap of about 8 points is 3:1.
 
-- **Priority moves** are worth up to ×1.3 against targets that would otherwise
-  outspeed you, so less on fast Pokémon.
-- **Negative priority** costs up to ×0.7 against targets you'd otherwise
-  outspeed.
-- Both scale with how frail you are (base HP × (Def + Sp. Def) against the
-  median, from half to one and a half times), so moving last suits slow,
-  bulky Pokémon.
+- What moving first is worth is part of [your HP](#your-hp): the frailer you are,
+  the more it saves.
 - Triage and Gale Wings (at full HP) give priority; Queenly Majesty, Dazzling
   and Armor Tail block it.
 - Quick Draw lets you move first 30% of the time with moves of no priority,
@@ -229,13 +286,9 @@ IVs and natures blur it, so a gap of about 8 points is 3:1.
 
 | Effect | Value |
 |---|---|
-| Recoil | Costs 1.2× its share of the damage (Brave Bird ×0.6, Head Smash ×0.4); not with Rock Head or Magic Guard |
 | Lock-in then confusion | ×0.6 (×0.8 with Own Tempo) |
-| Crash on a miss | ×0.85 |
-| Contact with Rough Skin or Iron Barbs | Costs 1/8 of your HP a hit, counted like recoil (×0.85; multi-hit moves pay on each hit). Not with Magic Guard |
 | Contact with Flame Body, Static, Poison Point, Effect Spore | A 30% chance of a status: burn costs physical moves 25%, others 6%; paralysis 12%, poison 6%, sleep 15%. Not if you're immune, already statused by an orb, or gain from it (Guts and the like) |
-| Draining | +0.6 × the share healed (Drain Punch, Giga Drain ×1.3, Draining Kiss ×1.45); costs like recoil against Liquid Ooze |
-| Sappy Seed's Leech Seed | ×1.4 (not on Grass types or Magic Guard) |
+| Sappy Seed's Leech Seed | 1/8 of the target's HP on each turn it's still standing, and a third of that heals you (not on Grass types or Magic Guard) |
 | Stealth Rock, Spikes (Stone Axe, Ceaseless Edge) | The chip helps every move against later targets: up for about three-quarters of wild targets (if you set it on the first one, the rest of the wild stretch before the next trainer battle, mystery encounter or new biome) or most of a trainer's team. Hazards last until a trainer battle or new biome, and each Ceaseless Edge hit adds a layer of Spikes, up to 3 (1/8, 1/6, 1/4 of HP), so targets are counted as meeting 1.6 layers in the wild and 2 in a trainer's team. Stealth Rock has one layer |
 | Reflect, Light Screen (Baddy Bad, Glitzy Glow) | See below |
 
@@ -244,9 +297,8 @@ counting the one it's used on, and using the move again doesn't refresh it, so
 keeping it up takes one attack in 5 and covers every enemy turn if you move
 first, 4 in 5 if not. It halves physical (Reflect) or special (Light Screen)
 damage, or cuts it by a third in double battles (about 1 in 8). Crits and
-Infiltrator go through it. The damage it saves is valued like Defense, by the
-share of each target's hits it applies to (from its Attack and Sp. Atk): about
-×1.14 against a balanced attacker, up to about ×1.3 against a one-sided one. If the screen move
+Infiltrator go through it. The damage it saves is part of your HP, by the
+share of each target's hits it applies to (from its Attack and Sp. Atk). If the screen move
 isn't your best hit on a target, that one attack in 5 costs its difference.
 Reflect, Light Screen and Aurora Veil themselves aren't suggested: a turn
 without damage costs more than this. Moves that break screens (Brick Break)
@@ -255,15 +307,8 @@ aren't counted.
 Long Reach makes your moves non-contact, which avoids the contact costs (and
 Fluffy's halving, and Tough Claws' boost).
 
-**Secondary effects** are small boosts, weighted by their chance, and skipped on
-targets immune by type or ability:
-
-| Status | Worth (share of a hit) |
-|---|---|
-| Sleep, freeze | 0.3 |
-| Burn, paralysis, bad poison | 0.2 |
-| Poison, confusion | 0.12 |
-| Flinch | 0.25 × your chance of moving first |
+**Secondary effects** are weighted by their chance (see the target's condition),
+and skipped on targets immune by type or ability.
 
 Toxic Chain adds a 30% chance of bad poison to every hit, Poison Touch 30%
 poison to contact moves, and Stench 10% flinch to moves that don't flinch
@@ -281,9 +326,9 @@ Valued the same way for attacks and for boosting moves.
 
 | Stat | Value |
 |---|---|
-| The stat you attack with | +1 ×1.36, +2 ×1.61, +3 ×1.84, +6 ×2.4, −2 ×0.59 (each stage past +1 counts a little less) |
-| Defense, Sp. Def | +1 ×1.11, +2 ×1.19, −1 ×0.9 |
-| Speed | What it does to your chance of moving first, priced like priority |
+| The stat you attack with | Its real multiplier (+1 ×1.5, +2 ×2, −2 ×0.5) |
+| Defense, Sp. Def | Its real multiplier on the damage you take |
+| Speed | What it does to your chance of moving first |
 
 Contrary flips your own changes and Simple doubles them. Clear Body, White
 Smoke, Full Metal Body and Mirror Armor on the target block your drops to it
@@ -293,8 +338,8 @@ Smoke, Full Metal Body and Mirror Armor on the target block your drops to it
 ### Boosts from abilities
 
 Some abilities raise your stats for free. Since stat changes carry across
-wild battles (below), these build up, and are counted at their average over
-the attacks a boost gets (T, below):
+wild battles, these build up, and are counted at their average over
+the attacks in a stretch (see the timeline):
 
 | Ability | Stages |
 |---|---|
@@ -310,86 +355,62 @@ come about one per 1.5 attacks against wild Pokémon, one per 1.2 in a trainer
 fight, and never against a single boss (it has several health bars). Harder
 hitters KO more often: the rate is scaled by (your better attacking stat ÷ the
 median fully evolved Pokémon's, both with a +10% nature)², up to 0.95 an
-attack. A KO ability averages (KO rate) × (T − 1) / 2 stages: about +0.8 wild
-and +1.5 in tough fights at the median, +1.1 and +1.6 on Naganadel. The
+attack. A KO ability averages (KO rate) × the attacks that came before: about
+2.4 in the wild and 2.2 in tough fights at median bulk. The
 counted stages are shown beside your Pokémon. A boosting move adds to them,
-and gains less from the start it gets (each stage past +1 counts less).
+and gains less from the start it gets.
 
-### How long a boost lasts
-
-In PokeRogue your stat changes last until you switch, faint, or reach a
-trainer battle, mystery encounter or new biome, so they carry across wild
-battles. The window comes from PokeRogue's encounter rules:
-
-| Targets | Window | Expected, at median bulk |
-|---|---|---|
-| Wild | about 4.4 attacks (the wild waves left in the biome, cut short by trainers and mystery encounters) | about 3.5 |
-| Tough fights | about 6.3 (the rest of the team: 5.2 Pokémon on average) | about 4.6 |
-| One Pokémon | 3 or 4 (one attack per boss health bar) | 2.7 or 3.3 |
-
-Not every boost lasts the window: each attack there's a chance you faint or
-are forced out first, 4% plus 8% divided by your bulk (12% at median bulk, 8%
-on the bulkiest, 20% on the frailest). Bulk here is level-100 HP × average
-defense against the median, from half to double. Status damage from an orb
-(below) adds to the fainting part: +2% for a burn, more for bad poison, and
-Poison Heal takes 4% off.
+### Stat changes from attacks
 
 An attack's own stat change counts on the share of your hits it lasts for
-(Draco Meteor ×0.67, Close Combat ×0.85). A change to the target lasts only
-that fight, so it counts about half (Lumina Crash ×1.35).
+(Draco Meteor, Close Combat). A change to the target counts on the hits you
+still make on it.
 
 **Attacks that raise your Attack or Sp. Atk** (Torch Song, Fiery Dance, or
 Superpower with Contrary) build up like Moxie, and the stages help every hit
 that uses the stat:
 
-- They count at their average over the attacks a boost gets (T): stages per use ×
-  the share of targets the attack is used on × T / 2.
+- They count at their average over the stretch: stages per use × the share of
+  targets the attack is used on × the attacks that came before.
 - The attack is used where it's your best hit, or a little more often for the
   sake of the boost if that comes out ahead.
-- A boosting move adds to the same stages, and each one past +1 counts less. So
-  Calm Mind beside Torch Song gains less than beside a plain attack, and with
-  Torch Song as your only attack it isn't worth its turn.
+- A boosting move adds to the same stages, so Calm Mind beside Torch Song gains
+  less than beside a plain attack.
 
 ## Boosting moves
 
-A boosting move multiplies every hit that uses the boosted stat, for the
-attacks above, after the turn it takes (Swords Dance is about ×1.4 on physical
-hits). So it beats a coverage move when there's little coverage left to gain.
+A boosting move multiplies every hit that uses the boosted stat, after the turn
+it takes (see the timeline).
 
 - A boost to a stat none of your moves use adds nothing (Growth's Sp. Atk on a
   physical attacker).
-- HP costs (Belly Drum, Fillet Away, Clangorous Soul) count like recoil.
 - Targets with Unaware ignore your boosts.
 - **A moveset gets one boosting move**, and weather moves count as one.
 
 ## Healing moves
 
-Staying in longer is more damage dealt, so a healing move multiplies every hit
-by **1 + 0.15 × its value**. **A moveset gets one healing move**, beside its
-boosting move.
+A healing move gives back HP but takes a turn. The planner tries spending up to
+half your turns on it and keeps the best, so it's worth the most when the heal
+outpaces the damage you take, and nothing when your set already loses little.
+**A moveset gets one healing move**, beside its boosting move.
 
-- **Bigger heals count for more than their share**: a heal of share *h* of your
-  HP is worth *h* / (1 − *h*) of a Recover, up to two-thirds, because a heal that
-  outpaces a target's damage keeps you in indefinitely.
-- **Draining attacks overlap with it**: Drain Punch already heals you while you
-  attack, so a healing move beside it only counts for what's left. Against each
-  target, a move draining 50% or more covers the heal by its hit ÷ your best hit:
-  all of it where the draining move is your best one, half where it does half as
-  much. Smaller drains cover less, and Liquid Ooze targets don't count.
-- **Bulky Pokémon get more from each heal**: the value is scaled by bulk (half to
-  double), since the same share of HP is more hits survived.
+- A healing turn is priced at 0.53 of an attack, since you pick when to use it.
+  That number is set so that about 30% of Pokémon want one.
+- Bigger heals waste more: a heal of share *h* of your HP counts as
+  *h* × (1 − *h* / 2).
+- Draining attacks, Defense boosts and screens leave less for it to do.
 
-| Move | Heal | Worth |
-|---|---|---|
-| Recover, Roost, Slack Off, Soft-Boiled… | 50% | 1 Recover (×1.075 at median bulk, up to ×1.15) |
-| Morning Sun, Synthesis, Moonlight | 50%; 67% in sun, 25% in other weather | 2 Recovers in sun |
-| Shore Up | 50%; 67% in sand | 2 Recovers in sand |
-| Life Dew, Jungle Healing, Lunar Blessing | 25% | ⅓ of a Recover |
-| Wish | Counted as 35% (lands a turn late) | |
-| Rest | Counted as 20% (two turns asleep) | |
-| Strength Sap | The target's Attack against your HP (level 100, average IVs), plus 0.1 of a Recover against physical attackers for their −1 Attack | Most against physical attackers; Liquid Ooze turns it into damage |
+| Move | Heal |
+|---|---|
+| Recover, Roost, Slack Off, Soft-Boiled… | 50% |
+| Morning Sun, Synthesis, Moonlight | 50%; 67% in sun, 25% in other weather |
+| Shore Up | 50%; 67% in sand |
+| Life Dew, Jungle Healing, Lunar Blessing | 25% |
+| Wish | Counted as 35% (lands a turn late) |
+| Rest | Counted as 20% (two turns asleep) |
+| Strength Sap | The target's Attack against your HP (level 100, average IVs), a little more against physical attackers for their −1 Attack; Liquid Ooze turns it into damage |
 
-Triage gives heals ×1.15. The 0.15 weight is set low on purpose.
+Triage gives heals ×1.15.
 
 ## Weather
 
@@ -421,7 +442,7 @@ of attacks each covers.
 | Solar Beam, Solar Blade | No charge in sun; half power in other weather |
 | Electro Shot | No charge in rain |
 | Chlorophyll, Swift Swim, Sand Rush, Slush Rush | +2 Speed |
-| Solar Power | ×1.5 on special hits, for ×0.9 from lost HP |
+| Solar Power | ×1.5 on special hits, for 1/8 of your HP a turn |
 | Sand Force | ×1.3 on Rock, Ground and Steel moves |
 | Orichalcum Pulse, Flower Gift | ×1.33 / ×1.5 on physical hits |
 | Protosynthesis | ×1.3 on your highest stat (or +1 Speed) |
@@ -539,6 +560,5 @@ Tera's effect on your defenses, Stellar Tera, terrain you don't set with an
 ability (above), held items other than
 Wide Lens, crit items and status orbs, weather you don't set yourself (biome weather), what
 weather does to the damage you take, stat changes' effect on Gyro Ball and Electro Ball, Stakeout, Supreme
-Overlord, Sturdy and Tera Shell, statuses your other moves give for Hex and the
-like, and the other moves whose power depends on the situation (Return,
+Overlord, Sturdy and Tera Shell, and the other moves whose power depends on the situation (Return,
 Magnitude and Punishment are marked "varies"; the rest are above).

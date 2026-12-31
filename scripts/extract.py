@@ -452,21 +452,30 @@ def boost_wild():
                         (SRC / 'battle-scene.ts').read_text()).group(1))
     wild, boss = 1 + 1 / dbl, 2.5  # a second attack in double battles; X0 bosses have 2-3 health bars
     vals = []
+    waves, n = [0.0] * 12, 0  # the chance there's a 1st, 2nd, 3rd... enemy, for the page's timeline
     for c in chances:
         q = 1 / c if c else 0
         for s in range(1, 10):  # set up on wave X1..X9
-            tot, alive = wild, 1.0
+            tot, alive, k = wild, 1.0, 0
+            n += 1
+            waves[0] += 1
             for w in range(s + 1, 10):
                 alive *= (1 - q) * (1 - 1 / gap)
                 tot += alive * wild
+                k += 1
+                waves[k] += alive
+            # a boss counts as about 1.7 enemies: 2.5 attacks at 1.5 each
+            waves[k + 1] += alive * 2 / 3
+            waves[k + 2] += alive * 2 / 3 * (boss / 1.5 - 1)
             vals.append(tot + alive * (2 / 3) * boss)  # every third X0 is a gym battle instead of a boss
-    return round(sum(vals) / len(vals), 2)
+    return round(sum(vals) / len(vals), 2), [round(x / n, 3) for x in waves if x]
 
 
+wild_attacks, wild_waves = boost_wild()
 OUT.parent.mkdir(parents=True, exist_ok=True)
 rev = subprocess.run(['git', '-C', str(ROOT), 'log', '-1', '--format=%h %cs'], capture_output=True, text=True).stdout.split()
 data = dict(source=dict(commit=rev[0], date=rev[1]) if len(rev) == 2 else {}, types=TYPES, chart=chart, moves=[moves[m] for m in move_ids], tmTier={move_index[k]: v for k, v in tm_tier.items() if k in move_index},
-            boostWild=boost_wild(), mons=mons)
+            boostWild=wild_attacks, wildWaves=wild_waves, mons=mons)
 OUT.write_text(json.dumps(data, separators=(',', ':'), ensure_ascii=False))
 print(f'{len(moves)} moves, {len(mons)} Pokémon/forms ({sum(m["fe"] for m in mons)} fully evolved), '
       f'{sum(1 for m in mons if m["b"] & 1)} E4/champion, {sum(1 for m in mons if m["b"] & 2)} gym, '
