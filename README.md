@@ -19,9 +19,9 @@ Each move gets a damage estimate against each target: power × accuracy × hits 
 the attacking stat it uses × STAB × type effectiveness. Both sides' abilities
 are taken into account (Levitate, Flash Fire, Thick Fat, Filter, Adaptability,
 Pixilate, Technician, Tinted Lens and so on), and your passive can be added.
-Against each target you use your hardest-hitting move. The score is the
-average of log₂ of that hit, so turning a resisted STAB hit into a neutral one
-counts about as much as upgrading neutral STAB to super effective.
+PokeRogue's damage formula turns that into the turns each target takes to knock
+out, and the score is how many your set can knock out before you go down.
+Setting up, healing, draining, recoil and priority all count in turns or HP.
 [SCORING.md](SCORING.md) has the details and lists what isn't modelled.
 
 Targets can be every fully evolved Pokémon, every Pokémon and form, the tough

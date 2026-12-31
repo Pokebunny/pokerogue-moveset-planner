@@ -3,26 +3,26 @@
 The planner looks for your Pokémon's best full movesets, starts from the STAB
 moves the best one uses, then scores every other move it can learn on how much
 it adds. This page covers each part
-of that score. The numbers were tuned by feel against matchups players know,
-so treat them as reasonable defaults, not measurements.
+of that score. Most of it comes from PokeRogue's code; what doesn't is listed
+under [judgment calls](#judgment-calls).
 
 ## The score
 
-1. Each move gets a **damage estimate** against each target (below).
-2. Against each target, your moveset uses its **hardest-hitting move**.
-3. The score is the **average of log₂ of that hit** over all targets.
-   Immunities are floored at ⅛ of a neutral 80-power hit.
-4. A move's value is how much it raises that score, shown as extra damage
-   (+10% means your moveset does about 10% more on average).
+The score answers one question: **how many Pokémon can this set knock out before
+yours goes down?** That's the turns you last, divided by the turns each one takes.
 
-The log scale means every doubling of your best hit on a target counts the
-same: turning a resisted hit neutral is worth as much as turning a neutral hit
-super effective, and turning a resisted hit super effective (two doublings)
-is worth the most. That is what makes coverage count most against the Pokémon
-that resist your STAB. For example, with Arcanine's Fire STAB against
-Vaporeon, a neutral 80-power coverage move adds +33% (60 → 80) and a
-super-effective one +167% (60 → 160); against Snorlax, which takes Fire
-neutrally, a super-effective one adds +33% (120 → 160).
+1. Each move gets a **damage estimate** against each target (below).
+2. PokeRogue's damage formula turns that into **turns to knock out**, in whole
+   hits. Damage past a knockout is worth nothing. Misses and charge turns cost
+   turns, so extra power can't hide them.
+3. Against each target, your set uses the attack that takes the **fewest
+   turns**. On a tie, it's the one that costs you less HP, then the stronger.
+4. The score is the average of −log₂ of those turns over all targets, plus log₂
+   of the turns you last (see your HP).
+5. A move's value is how much it raises the score, shown as extra knockouts.
+
+The log scale means halving the turns on any target counts the same. Immune
+targets count as taking many turns.
 
 A target with several possible abilities is split evenly between them.
 "Walled" means your best hit is under ×1 after STAB and abilities, whatever
@@ -67,11 +67,12 @@ plus about 9% (11% in tough fights) divided by your bulk. Bulk is level-100 HP �
 average defense against the median, from half to double. An orb's status damage
 adds to it, and Poison Heal takes 4% off.
 
-- **Setting up is optional.** In each kind of fight, a boosting move is used only
-  if that beats just attacking, so it never scores below an empty slot.
-- **Setting up costs a turn.** It's shared out over the enemies in the stretch,
-  so a boost is worth less when you'd knock them out quickly anyway, and more in
-  a trainer fight. It's also a turn of taking hits.
+- **You pick your moment to set up.** At each enemy in the stretch, the planner
+  compares attacking now with setting up now, over that enemy and the ones still
+  to come, and takes whichever needs fewer turns. If an enemy takes two hits, or
+  one after a boost, setting up is free and the boost carries on. If it's never
+  worth it, the move adds nothing.
+- **Setting up is also a turn of taking hits.**
 - **Weather** covers the attacks made in its turns, not all of them: about
   three-quarters for a weather move. Setting it up again counts if that's better.
 - **Moxie, Speed Boost, Torch Song and Rage Fist** count at their average over
@@ -87,15 +88,15 @@ turn, a 4% chance of being forced out plus the chance of fainting above.
 
 | What | HP it costs or saves |
 |---|---|
-| Damage taken | 1 divided by your bulk, by each target's mix of physical and special hits. Moving first saves the hit on the turn you knock a target out |
+| Damage taken | One hit for each turn the target takes to knock out, less the last one if you move first. Each is divided by your bulk, by the target's mix of physical and special hits |
 | Defense and Sp. Def changes, screens, weather bulk | Cut that damage |
-| Priority | Saves a hit where you'd otherwise move second, if the attack is strong enough to knock out. Negative priority costs the same way |
-| Recoil | Its share of the damage dealt, against your own HP; not with Rock Head or Magic Guard |
+| Priority | Moves first, so it saves the hit on the turn it knocks out. Negative priority always takes it |
+| Recoil | Its share of the damage dealt, which adds up to the target's HP however many hits that takes; not with Rock Head or Magic Guard |
 | Moves that cost HP, Belly Drum | The HP they cost (Belly Drum's is spread over the stretch) |
 | Crash on a miss | Half your HP × the chance to miss |
 | Rough Skin, Iron Barbs | 1/8 of your HP each hit |
 | Glaive Rush | Double damage on about half the hits you take |
-| Draining | A third of what it heals; the rest comes when you're near full HP. Costs like recoil against Liquid Ooze |
+| Draining | A third of what it heals, counted from the damage dealt like recoil; the rest comes when you're near full HP. Costs like recoil against Liquid Ooze |
 | Status orbs, Solar Power | Their damage each turn |
 
 ### The target's condition
@@ -119,10 +120,9 @@ These aren't in PokeRogue's code and can't be worked out from it:
 | Number | Value | Why |
 |---|---|---|
 | Mix of fights | Half wild, half trainers | Wild waves are most of a run, trainers are what ends it |
-| Cost of a healing turn | 0.6 of an attack | You pick when to heal; set by how often a heal should make the set |
 | Draining's worth | A third of what it heals | The rest comes when you're near full HP |
 | Being forced out | 4% a turn | Forced switches and the like |
-| Fainting | 0.32 × the share of HP lost each turn | You switch out or heal before most knockouts |
+| Fainting | Half the share of HP lost each turn | You switch out or heal before many knockouts |
 | Your IVs and level | 28, and 5% under the level cap | A regular player's |
 
 ## Targets
@@ -166,12 +166,12 @@ These aren't in PokeRogue's code and can't be worked out from it:
 ### Accuracy
 
 A miss wastes the turn and hands the target a free hit, so accuracy counts
-more than its share of damage: a move keeps **accuracy^1.5** of its power.
+more than its share: a move takes **1 / accuracy^1.5** times as many turns.
 
-| Move | Accuracy | Counts as |
+| Move | Accuracy | Turns |
 |---|---|---|
-| Fire Blast | 85% | 78% |
-| Focus Blast | 70% | 59% |
+| Fire Blast | 85% | ×1.28 |
+| Focus Blast | 70% | ×1.71 |
 
 - Moves that roll accuracy on every hit (Triple Axel) count their expected hits.
 - Each Wide Lens adds 5 points to the move's accuracy, before anything
@@ -195,6 +195,9 @@ crit-boost setting add stages. Moves like Wicked Blow always crit. Battle Armor
 and Shell Armor block them.
 
 ### Turn costs and conditions
+
+These divide how much a move does a turn. All but Eruption's cost turns, not
+power.
 
 | Move | Factor | Why |
 |---|---|---|
@@ -422,8 +425,7 @@ half your turns on it and keeps the best, so it's worth the most when the heal
 outpaces the damage you take, and nothing when your set already loses little.
 **A moveset gets one healing move**, beside its boosting move.
 
-- A healing turn is priced at 0.6 of an attack, since you pick when to use it.
-  That number is set so that about 10% of Pokémon want one.
+- A healing turn is a turn you don't attack.
 - Bigger heals waste more: a heal of share *h* of your HP counts as
   *h* × (1 − *h* / 2).
 - Draining attacks, Defense boosts and screens leave less for it to do.

@@ -169,7 +169,7 @@ footer a{color:inherit}
 <section class="band" style="padding-top:0"><div class="wrap">
 <div class="plan" id="plan" hidden></div>
 <h2 id="setsh">Best full movesets</h2>
-<p class="sub">The sets that do the most damage, around any moves you've added yourself. A STAB move is only in them if it earns its place. A moveset gets one boosting move (weather moves count) and one healing move at most, so the other slots go to attacks.</p>
+<p class="sub">The sets that knock out the most before you go down, around any moves you've added yourself. A STAB move is only in them if it earns its place. A moveset gets one boosting move (weather moves count) and one healing move at most, so the other slots go to attacks.</p>
 <div class="sets" id="sets"></div>
 </div></section>
 
@@ -180,8 +180,8 @@ footer a{color:inherit}
 </div></section>
 
 <footer class="band"><div class="wrap note">
-<p><b>How it works.</b> The planner searches for the best full moveset and starts from the STAB moves in it. Every other move is scored on how much more damage your moveset does across the targets you pick, using your best move against each one. Every doubling of your best hit on a target counts the same, so turning a resisted hit super effective (two doublings) counts the most, which is why coverage against what resists your STAB ranks highest.</p>
-<p>Boosting and healing moves multiply all your hits instead, for the few attacks they last; a moveset gets one of each. Accuracy, crits, priority, recoil, draining, statuses, your nature, ability and Tera type, and weather you set yourself all adjust the numbers. The physical, special and mixed plans compare full movesets on total damage.</p>
+<p><b>How it works.</b> The planner searches for the best full moveset and starts from the STAB moves in it. Every other move is scored on how many more Pokémon your moveset knocks out before yours goes down. That's worked out with PokeRogue's damage formula, in whole turns: damage past a knockout is worth nothing, so coverage and boosts count most on the targets you can't already knock out in one hit.</p>
+<p>Boosting moves are used when that saves more turns than it costs over the battles they last, and healing moves cost a turn to keep you in longer; a moveset gets one of each. Accuracy, crits, priority, recoil, draining, statuses, your nature, ability and Tera type, and weather you set yourself all adjust the numbers. The physical, special and mixed plans compare full movesets on the same score.</p>
 <p><a href="https://github.com/Pokebunny/pokerogue-moveset-planner/blob/main/SCORING.md">Full details of the scoring</a>. Not modelled: Tera's effect on your defenses, terrain, most held items and biome weather. Data is read from PokeRogue's source code <span id="ver"></span> (<a href="https://github.com/pagefaultgames/pokerogue">pagefaultgames/pokerogue</a>, AGPL-3.0). This is a fan tool, not affiliated with PokeRogue.</p>
 </div></footer>
 <script src="app.js"></script>
