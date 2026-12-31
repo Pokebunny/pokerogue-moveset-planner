@@ -36,7 +36,7 @@ if (!isMainThread) {
     setMon(m.n);
     Object.assign(S, settings(m, i, varied));
     const r = compute();
-    parentPort.postMessage([`${m.n}${varied ? ' (varied)' : ''}`, {score: rnd(r.abs), set: [...r.base, ...(r.combos[0] ? r.combos[0].ids : [])].map(x => x.name),
+    parentPort.postMessage([`${m.n}${varied ? ' (varied)' : ''}`, {score: rnd(r.abs), set: [...(r.combos[0] && r.combos[0].kept || r.base), ...(r.combos[0] ? r.combos[0].ids : [])].map(x => x.name),
       moves: Object.fromEntries(r.singles.map(s => [s.c.name, rnd(s.g)]))}]);
   });
 } else {

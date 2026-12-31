@@ -3,10 +3,10 @@
 Live at https://pokebunny.github.io/pokerogue-moveset-planner/
 
 A moveset planner for [PokeRogue](https://pokerogue.net). Most coverage
-calculators treat every move type the same. This one assumes your Pokémon's
-best STAB moves are already in the moveset and ranks the moves it can
-actually learn (level-up, TM, egg and rare egg moves) by how much damage they
-add on top. That way, hitting the Pokémon that resist your STAB counts the most,
+calculators treat every move type the same. This one finds your Pokémon's best
+full movesets from the moves it can actually learn (level-up, TM, egg and rare
+egg moves), then ranks the rest by how much damage they add to the STAB moves
+the best set uses. That way, hitting the Pokémon that resist your STAB counts the most,
 and stat-boosting and healing moves compete on equal terms: a boost or a heal
 multiplies every hit, so it wins when there's little coverage left to gain. A
 moveset gets one boosting move and one healing move at most, so the rest of its

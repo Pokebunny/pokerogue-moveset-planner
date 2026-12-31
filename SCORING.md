@@ -1,7 +1,8 @@
 # How the planner scores moves
 
-The planner puts your Pokémon's best STAB moves in the moveset, then scores
-every other move it can learn on how much it adds. This page covers each part
+The planner looks for your Pokémon's best full movesets, starts from the STAB
+moves the best one uses, then scores every other move it can learn on how much
+it adds. This page covers each part
 of that score. The numbers were tuned by feel against matchups players know,
 so treat them as reasonable defaults, not measurements.
 
@@ -509,11 +510,25 @@ count:
 Mixed is recommended only if it beats the better single-category plan by 3%,
 since its lowered Defense costs more than the planner counts.
 
-## Best STAB and close alternatives
+## How sets are found
 
-Your best STAB of each type is the move with the best average log hit on its
-own. Other moves of that type within 5% of its damage are listed under the
-moveset; clicking one uses it instead (remove it to go back).
+A moveset has up to four moves, with one boosting move and one healing move at
+most. STAB moves get no guaranteed place. Trying every set would take minutes,
+so the planner:
+
+1. Keeps the three best attacks of each type and category, plus status moves
+   and attacks with an effect of their own or that need weather.
+2. Fills a set one move at a time, once with each boosting or healing
+   move and once with neither.
+3. Swaps single moves in the best few until nothing helps.
+
+This runs on a sample of the targets, then the best sets are compared on all of
+them. Moves you've added yourself always stay in.
+
+The STAB attacks in the best set become your starting moveset. Attacks of the
+same type that could replace one for under 5% less are listed under it. If the
+set skips one of your STAB types, the page says how much less the best attack
+of that type would do in its place.
 
 In the ranking, other moves of the same type that add at least 80% as much as
 its best are listed under it as close, for rows that add at least 1%.

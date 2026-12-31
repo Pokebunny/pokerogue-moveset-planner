@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PokeRogue Moveset Planner</title>
 <meta name="claude:search" content="A moveset planner for PokeRogue: pick a Pokémon and it ranks the moves it can actually learn (level-up, TM, egg and rare egg moves), coverage, stat-boosting, healing and weather moves alike, by how much damage they add on top of its STAB moves, weighting the targets STAB is resisted by. Shows best full movesets, which Pokémon still wall you, and can score against the tough fights (rivals, evil teams, gym leaders, Elite Four and Champion) or a single Pokémon. Like a type coverage checker or moveset builder.">
-<meta name="description" content="Find the moves that best complete a Pokémon's moveset in PokeRogue, starting from its STAB.">
+<meta name="description" content="Find the moves that make a Pokémon's best moveset in PokeRogue.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -96,7 +96,7 @@ footer a{color:inherit}
 <body>
 <header class="band"><div class="wrap">
 <h1>PokeRogue Moveset Planner</h1>
-<p>Pick a Pokémon. Its best STAB moves go in the moveset first, then every move it can learn is scored on what it adds: coverage counts the most against the Pokémon that resist your STAB, and stat boosts and healing count on every hit.</p>
+<p>Pick a Pokémon. The planner finds its best full movesets, starts you with the STAB moves they use, and scores every other move it can learn on what it adds: coverage counts the most against the Pokémon that resist your STAB, and stat boosts and healing count on every hit.</p>
 </div></header>
 
 <section class="band ctl"><div class="wrap">
@@ -169,7 +169,7 @@ footer a{color:inherit}
 <section class="band" style="padding-top:0"><div class="wrap">
 <div class="plan" id="plan" hidden></div>
 <h2 id="setsh">Best full movesets</h2>
-<p class="sub">Every combination of the moves above (the best of each type, and each boosting move), added to your current moveset. A moveset gets one boosting move (weather moves count) and one healing move at most, so the other slots go to attacks.</p>
+<p class="sub">The sets that do the most damage, around any moves you've added yourself. A STAB move is only in them if it earns its place. A moveset gets one boosting move (weather moves count) and one healing move at most, so the other slots go to attacks.</p>
 <div class="sets" id="sets"></div>
 </div></section>
 
@@ -180,7 +180,7 @@ footer a{color:inherit}
 </div></section>
 
 <footer class="band"><div class="wrap note">
-<p><b>How it works.</b> Your best STAB moves go in first. Every other move is scored on how much more damage your moveset does across the targets you pick, using your best move against each one. Every doubling of your best hit on a target counts the same, so turning a resisted hit super effective (two doublings) counts the most, which is why coverage against what resists your STAB ranks highest.</p>
+<p><b>How it works.</b> The planner searches for the best full moveset and starts from the STAB moves in it. Every other move is scored on how much more damage your moveset does across the targets you pick, using your best move against each one. Every doubling of your best hit on a target counts the same, so turning a resisted hit super effective (two doublings) counts the most, which is why coverage against what resists your STAB ranks highest.</p>
 <p>Boosting and healing moves multiply all your hits instead, for the few attacks they last; a moveset gets one of each. Accuracy, crits, priority, recoil, draining, statuses, your nature, ability and Tera type, and weather you set yourself all adjust the numbers. The physical, special and mixed plans compare full movesets on total damage.</p>
 <p><a href="https://github.com/Pokebunny/pokerogue-moveset-planner/blob/main/SCORING.md">Full details of the scoring</a>. Not modelled: Tera's effect on your defenses, terrain, most held items and biome weather. Data is read from PokeRogue's source code <span id="ver"></span> (<a href="https://github.com/pagefaultgames/pokerogue">pagefaultgames/pokerogue</a>, AGPL-3.0). This is a fan tool, not affiliated with PokeRogue.</p>
 </div></footer>

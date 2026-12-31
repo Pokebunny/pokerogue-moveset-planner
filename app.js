@@ -876,23 +876,6 @@ function screenGain(m, r, C) {
   return up * 0.5 * (k === 'd' ? p : 1 - p) * -Math.log2(SCREEN_CUT);
 }
 
-function baseMoves(C, pool, val) {
-  const byKey = new Map(pool.map(m => [m.key, m]));
-  const pinned = S.pin.map(k => byKey.get(k)).filter(Boolean).map(m => eff(m, C));
-  const auto = [];
-  for (const t of S.stab) {
-    if (S.drop.includes(t) || pinned.some(m => m.type === t && m.cat !== 2)) continue;
-    let best = null, bv = -Infinity;
-    const seen = [];
-    // judged in and out of the ability's weather, by its share of attacks (Weather Ball in rain is a Water move)
-    for (const m of pool) { if (m.cat === 2) continue; const e = eff(m, C), ew = inWeather(e, C, C.fld); if (ew.type !== t || !catOK(e)) continue; const v = C.fld && C.fldU < 1 ? C.fldU * val(ew) + (1 - C.fldU) * val(e) : val(ew); seen.push([e, v]); if (v > bv + 1e-9 || (v > bv - 1e-9 && e.k > best.k)) { best = e; bv = Math.max(v, bv); } }
-    // Runners-up within 5% of its damage on their own, up to three
-    const alts = seen.filter(([e, v]) => e !== best && v >= bv - Math.log2(1.05)).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([e, v]) => ({c: e, d: v - bv}));
-    if (best) auto.push({...best, auto: 1, shown: inWeather(best, C, C.fld).type, alts});
-  }
-  return [...auto, ...pinned];
-}
-
 function compute() {
   const C = ctx(), R = rowsFor(), W = R.reduce((s, r) => s + r.w, 0);
   const pool = movePool(C), HZ = hazardTable(R);
@@ -902,7 +885,7 @@ function compute() {
   // (an attack that raises its own stat builds up with every use)
   const solo = e => { const k = e.cat === 0 ? 'a' : 's', a = C.abSt[k]; return e.ub ? atkV(Math.min(6, a + e.ub[k] * C.T / 2)) / atkV(a) / e.ob : 1; };
   const val = e => R.reduce((s, r) => { const x = mult(e, r, C) * e.k * solo(e) * extra(e, r, C); return s + r.w * (f(x) + (x > 0 ? screenGain(e, r, C) : 0)); }, 0) / W + Math.log2(hzMean[hazardOf(e, C)] || 1);
-  const base = baseMoves(C, pool, val), baseKeys = new Set(base.map(m => m.key));
+  const byKey = new Map(pool.map(m => [m.key, m])), pinned = S.pin.map(k => byKey.get(k)).filter(Boolean).map(m => eff(m, C));
   // A weather ability makes weather moves pointless (or, against harsh sun / heavy rain, failing)
   // Not Terastallized: Tera Blast is tried in each Tera type it would add coverage in (keys like m123:Fire), so
   // the ranking shows its best type; adding one picks that Tera type. Left out: your own types, and types you
@@ -912,36 +895,23 @@ function compute() {
   const decent = new Set(pool.filter(m => m.cat !== 2 && m !== tbMove && catOK(m)).map(m => eff(m, C)).filter(e => e.k >= 0.75 * tbK).map(e => e.type));
   const teraVariants = m => !C.tera && m.name === 'Tera Blast'
     ? ORDER.filter(t => !S.stab.includes(t) && !decent.has(t)).map(t => ({...eff(m, {...C, tera: t}), key: m.key + ':' + t, name: `Tera Blast (${t})`, teraT: t, plain: eff(m, C)})) : [eff(m, C)];
-  const cands = pool.filter(m => !baseKeys.has(m.key) && catOK(m) && !(C.wx && m.weather)).flatMap(teraVariants).map(e => ({...e, hz: hazardOf(e, C)}));
-  const baseHz = [...new Set(base.map(m => hazardOf(m, C)).filter(Boolean))];
+  // Every move that could be in a set, worked out once; sets are lists of indices into all. Moves you've added come
+  // first. Tera Blast is also tried as a plain Normal move when that's STAB.
+  const others = pool.filter(m => !S.pin.includes(m.key) && catOK(m) && !(C.wx && m.weather)).flatMap(teraVariants);
+  if (tbMove && !C.tera && S.stab.includes('Normal') && !S.pin.includes(tbMove.key) && catOK(tbMove)) others.push({...eff(tbMove, C), plainTB: true});
+  const all = [...pinned, ...others].map(e => ({...e, hz: hazardOf(e, C)})), idx = all.map((_, j) => j);
+  const moveId = j => all[j].key.split(':')[0];
   const hzMul = (i, set) => { let x = 1; for (const h of set) x *= HZ[h][i]; return x; };
   // Hits are kept apart by the stat they use (Attack, Sp. Atk, Defense for Body Press, or whichever attack
   // stat is higher with boosts: Photon Geyser, Tera Blast, Shell Side Arm), so boosts multiply the right ones
   // Stored Power and Power Trip (4: physical, 5: special) also gain 20 power for each positive stage
   const skOf = m => m.is.stagePower ? (m.cat === 0 ? 4 : 5) : m.is.usesDefense ? 2 : m.is.higherAttack ? 3 : m.cat === 0 ? 0 : 1;
-  const N = R.length, bm = new Float64Array(N);
-  const baseAtk = base.filter(m => m.cat !== 2), baseBoost = base.filter(isBoost), baseHeal = base.filter(isHeal);
+  const N = R.length;
   // Weathers in play: none, the ability's, and any a weather move could set. Hits are worked out in each.
-  const WS = [...new Set(['', C.fld, ...[...baseBoost, ...cands].map(m => m.weather ? m.weather + (C.tr ? '|' + C.tr : '') : '')])];
+  const WS = [...new Set(['', C.fld, ...all.map(m => m.weather ? m.weather + (C.tr ? '|' + C.tr : '') : '')])];
   // With a Tera type picked, attacks are worked out both Terastallized and not (C0), and mixed by teraShare()
   const teraOn = !!C.tera, C0 = {...C, tera: ''}, offOf = m => teraOn ? eff(m.raw, C0) : m;
-  const baseHits = (list, walls, cover) => {
-    const out = {};
-    for (const w of WS) {
-      const h = out[w] = [0, 1, 2, 3, 4, 5].map(() => new Float64Array(N));
-      R.forEach((r, i) => { for (const m0 of list) { const m = inWeather(m0, C, w), x = mult(m, r, C), y = x * m.k * extra(m, r, C) * (cover ? drainCover(m, r, C) : 1), hh = h[skOf(m)]; if (walls && !w && x > bm[i]) bm[i] = x; if (y > hh[i]) hh[i] = y; } });
-    }
-    return out;
-  };
-  // Attacks that raise your Attack or Sp. Atk are kept apart: how often they're used sets the stages (prep)
-  const baseFlat = baseAtk.filter(m => !m.ub), bh = baseHits(baseFlat, true), bhOff = teraOn ? baseHits(baseFlat.map(offOf), false) : bh;
-  const baseUp = baseAtk.filter(m => m.ub).map(m => { const pick = o => Object.fromEntries(WS.map(w => [w, o[w][skOf(m)]])), a = pick(baseHits([m], true));
-    return {a, plain: teraOn ? pick(baseHits([offOf(m)], false)) : null, sk: skOf(m), ob: m.ob, ub: m.ub}; });
-  // The same for draining attacks alone, scaled by how much healing they cover
-  const baseDrain = baseAtk.filter(m => m.drain), bd = baseHits(baseDrain, false, true), bdOff = teraOn ? baseHits(baseDrain.map(offOf), false, true) : bd;
-  // Attacks that set a screen, on their own: what the screen is worth, and what the attack does when it isn't your best
   const scrArr = m => Float64Array.from(R, r => screenGain(m, r, C));
-  const baseScr = baseAtk.filter(screenOf).map(m => { const on = baseHits([m], false); return {g: scrArr(m), on, off: teraOn ? baseHits([offOf(m)], false) : on}; });
   // Per target: Unaware ignores your stages (but not your Speed); Speed is judged against this target.
   const spdCache = {}, spdAt = (st, i) => (spdCache[st] ??= Float64Array.from(R, r => C.spd(st, r)))[i];
   const unaware = R.map(r => !C.mold && r.abs.includes('Unaware'));
@@ -952,7 +922,9 @@ function compute() {
     return Math.max(h[0] * atkV(fx.st.a), h[1] * atkV(fx.st.s), h[2] * atkV(fx.st.d), h[3] * hi, h[4] * atkV(fx.st.a) * sp, h[5] * atkV(fx.st.s) * sp)
       * spdAt(fx.st.e, i) * fx.defv * fx.turn * fx.hp;
   };
-  const ci = cands.map(c => {
+  // Each attack's hits on every target, by weather, and what else it does there (ub: it raises your Attack or Sp.
+  // Atk; scr: its screen's worth; dr: how much healing it covers). null for status moves.
+  const ci = all.map(c => {
     if (c.cat === 2) return null;
     const hits = m => { const a = {}; for (const w of WS) { const cw = inWeather(m, C, w); a[w] = Float64Array.from(R, r => mult(cw, r, C) * cw.k * extra(cw, r, C)); } return a; };
     // Hits out of Tera too: a Tera Blast variant's are Normal; with a Tera type picked, every move's
@@ -961,7 +933,7 @@ function compute() {
   });
   // Healing: 1 + HEAL_C × heal on every hit, per target and weather (only Strength Sap and the sun/sand heals vary)
   const healArr = new Map();
-  for (const m of [...baseHeal, ...cands.filter(isHeal)]) {
+  for (const m of all.filter(isHeal)) {
     const o = {};
     for (const w of WS) o[w] = Float64Array.from(R, r => 1 + HEAL_C * healOf(m, C, w, r));
     healArr.set(m.key, o);
@@ -969,27 +941,29 @@ function compute() {
   // A set: its weather (the ability's, else its weather move's) and the share of attacks made in it. Ability
   // weather lasts 5 turns from switch-in; a move's leaves 4 attacks after the turn it takes.
   const prep = J => {
-    const sup = J.filter(j => !ci[j]).map(j => cands[j]), atk = J.filter(j => ci[j]).map(j => ci[j]);
-    const boosts = [...baseBoost, ...sup.filter(isBoost)], heals = [...baseHeal, ...sup.filter(isHeal)].map(m => healArr.get(m.key));
+    const sup = J.filter(j => !ci[j]).map(j => all[j]), atk = J.filter(j => ci[j]).map(j => ci[j]);
+    const boosts = sup.filter(isBoost), heals = sup.filter(isHeal).map(m => healArr.get(m.key));
     const wm = C.wx ? '' : (boosts.find(m => m.weather) || {}).weather || '';
     // uA: share in your abilities' field; uM: in your weather move's. With a terrain ability as well, the move's
     // weather is counted inside the terrain's window.
     const uA = C.fld ? C.fldU : 0, uM = wm ? Math.min(1, 4 / C.T) : 0;
     const segs = !wm ? [['', 1 - uA], [C.fld, uA]] : !C.tr ? [['', 1 - uM], [wm, uM]]
       : [['', 1 - Math.max(uA, uM)], [C.fld, Math.max(0, uA - uM)], [wm + '|' + C.tr, uM]];
-    let parts = segs.filter(([, p]) => p > 1e-9).map(([w, p]) => ({w, p, fx: setupFx(boosts, C, w), bh: bh[w], bd: bd[w]}));
+    let parts = segs.filter(([, p]) => p > 1e-9).map(([w, p]) => ({w, p, fx: setupFx(boosts, C, w)}));
     // Tera Blast in a Tera type counts as Terastallized on the Tera share of attacks only
-    if (teraOn || atk.some(c => c.variant)) { const t = teraShare(); parts = parts.flatMap(q => [{...q, p: q.p * t}, {...q, p: q.p * (1 - t), off: true, bh: bhOff[q.w], bd: bdOff[q.w]}]).filter(q => q.p > 0); }
-    const H = [...new Set([...baseHz, ...J.map(j => cands[j].hz).filter(Boolean)])];
-    const P = {atk, heals, parts, H, ups: [...baseUp, ...atk.filter(c => c.ub)], u: wm ? uM : uA};
+    if (teraOn || atk.some(c => c.variant)) { const t = teraShare(); parts = parts.flatMap(q => [{...q, p: q.p * t}, {...q, p: q.p * (1 - t), off: true}]).filter(q => q.p > 0); }
+    const H = [...new Set(J.map(j => all[j].hz).filter(Boolean))];
+    const P = {atk, heals, parts, H, ups: atk.filter(c => c.ub), drains: atk.some(c => c.dr), u: wm ? uM : uA};
     return P.ups.length ? buildUp(P) : P;
   };
+  // The targets being scored: all of them, or a sample while searching
+  let rows = R.map((_, i) => i), rowsW = W;
   const h = [0, 0, 0, 0, 0, 0], dh = [0, 0, 0, 0, 0, 0], sh = [0, 0, 0, 0, 0, 0];
   // Your best hit on target i, and which stat-raising attack it is (-1: another move). Such an attack is picked where
   // it beats the rest, counting its bonus ob if greedy is off (the boost helps later hits), but hits without it.
   let used = -1;
   const bestHit = (i, q, P) => {
-    for (let s = 0; s < 6; s++) h[s] = q.bh[s][i];
+    h.fill(0);
     for (const c of P.atk) if (!c.ub) { const y = (q.off && c.plain ? c.plain : c.a)[q.w][i]; if (y > h[c.sk]) h[c.sk] = y; }
     let hit = hitWith(i, h, q.fx), top = hit;
     used = -1;
@@ -1010,7 +984,7 @@ function compute() {
     let best = null, bv = -Infinity;
     for (const greedy of [false, true]) {
       const t = {...P, greedy}, u = P.ups.map(() => 0);
-      for (const q of P.parts) for (let i = 0; i < N; i++) { bestHit(i, q, t); if (used >= 0) u[used] += q.p * R[i].w / W; }
+      for (const q of P.parts) for (const i of rows) { bestHit(i, q, t); if (used >= 0) u[used] += q.p * R[i].w / rowsW; }
       const up = k => u.reduce((s, x, b) => s + x * P.ups[b].ub[k], 0);
       t.parts = P.parts.map(q => {
         const m = Math.max(0, C.T - q.fx.n) / 2, st = {...q.fx.st};
@@ -1018,8 +992,7 @@ function compute() {
         for (const k of ['a', 's']) { const v = Math.min(6, st[k] + up(k) * m); pos += Math.max(0, v) - Math.max(0, st[k]); st[k] = v; }
         return {...q, fx: {...q.fx, st, pos, plain: false}};
       });
-      let v = 0;
-      for (let i = 0; i < N; i++) v += R[i].w * valAt(i, t);
+      const v = total(t);
       if (v > bv) { bv = v; best = t; }
     }
     return best;
@@ -1037,32 +1010,120 @@ function compute() {
       for (const o of P.heals) if (o[q.w][i] > hm) hm = o[q.w][i];
       const hit = bestHit(i, q, P);
       // A draining attack already heals you, so a healing move beside it only counts for what that leaves
-      if (hm > 1 && hit > 0 && (baseDrain.length || P.atk.some(c => c.dr))) {
-        for (let s = 0; s < 6; s++) dh[s] = q.bd[s][i];
+      if (hm > 1 && hit > 0 && P.drains) {
+        dh.fill(0);
         for (const c of P.atk) if (c.dr) { const y = (q.off && c.plain ? c.plain : c.a)[q.w][i] * c.dr[i]; if (y > dh[c.sk]) dh[c.sk] = y; }
         hm = 1 + (hm - 1) * (1 - Math.min(1, hitWith(i, dh, q.fx) / hit));
       }
       let sg = 0;
-      for (const o of baseScr) { for (let s = 0; s < 6; s++) sh[s] = (q.off ? o.off : o.on)[q.w][s][i]; sg += screenAt(i, q, hit, o.g[i]); }
       for (const c of P.atk) if (c.scr) { sh.fill(0); sh[c.sk] = (q.off && c.plain ? c.plain : c.a)[q.w][i]; sg += screenAt(i, q, hit, c.scr[i]); }
       v += q.p * (f(hit * hm * hz) + sg);
     }
     return v;
   };
-  const P0 = prep([]), fb = Float64Array.from(bm, (_, i) => valAt(i, P0));
-  const score = J => {
-    let g = 0, fix = 0, se = 0;
-    const P = prep(J);
+  const total = P => { let v = 0; for (const i of rows) v += R[i].w * valAt(i, P); return v; };
+  // A whole set's score: the average log₂ of its best hit on each target
+  const setVal = J => total(prep(J)) / rowsW;
+
+  // The best full sets around the moves in fixed: up to 4 moves, with one boosting and one healing move at most. Trying
+  // every set would take minutes, so this fills a set greedily once for each boosting or healing move (and none), since a boost
+  // changes which attacks are best with it (Stored Power), then swaps single moves in the best few until nothing
+  // helps. It looks at a sample of the targets first, and at all of them to finish.
+  const findSets = (fixed, allowed) => {
+    const size = Math.max(4, fixed.length), solo = new Map(), kept = {};
+    const fits = J => new Set(J.map(moveId)).size === J.length && J.filter(j => isBoost(all[j])).length < 2 && J.filter(j => isHeal(all[j])).length < 2;
+    const everyRow = rows, step = N > 1200 ? 5 : N > 300 ? 3 : 1, seen = new Map();
+    const sample = everyRow.filter(i => i % step === 0), sampleW = sample.reduce((t, i) => t + R[i].w, 0);
+    const value = J => { const k = [...J].sort((a, b) => a - b).join(); let o = seen.get(k); if (!o) seen.set(k, o = {J: [...J], v: setVal(J)}); return o.v; };
+    const swapUp = (J, pool) => {
+      for (let v = value(J); ;) {
+        let best = null;
+        for (let p = 0; p < J.length; p++) if (!fixed.includes(J[p])) for (const j of pool) {
+          if (J.includes(j)) continue;
+          const K = J.map((x, q) => q === p ? j : x);
+          if (fits(K) && value(K) > v + 1e-9) { v = value(K); best = K; }
+        }
+        if (!best) return J;
+        J = best;
+      }
+    };
+    rows = sample; rowsW = sampleW;
+    // Of each type and category, the three best attacks on their own, plus any with an effect of its own or that needs
+    // weather (Solar Beam looks weak until Sunny Day is in the set)
+    let pool = idx.filter(j => !fixed.includes(j) && allowed(j));
+    for (const j of pool) if (ci[j]) solo.set(j, setVal([j]));
+    pool = [...pool].sort((a, b) => (solo.get(b) ?? 0) - (solo.get(a) ?? 0)).filter(j => {
+      const m = all[j], k = m.type + m.cat;
+      return !ci[j] || (kept[k] = (kept[k] || 0) + 1) <= 3 || m.ub || m.drain || m.pri > 0 || ci[j].scr || OWN_ROW.some(o => m.is[o]) || Object.values(WX_FLAGS).some(o => m.is[o]);
+    });
+    const starts = [];
+    for (const b of [null, ...pool.filter(j => isBoost(all[j]) || isHeal(all[j]))]) {
+      let J = b == null ? [...fixed] : [...fixed, b];
+      if (!fits(J) || J.length > size) continue;
+      while (J.length < size) {
+        let best = null, bv = -Infinity;
+        for (const j of pool) { const K = [...J, j]; if (J.includes(j) || !fits(K)) continue; const v = value(K); if (v > bv) { bv = v; best = K; } }
+        if (!best) break;
+        J = best;
+      }
+      starts.push({J, v: J.length ? value(J) : -Infinity});
+    }
+    if (!starts.some(o => o.J.length)) { rows = everyRow; rowsW = W; return []; }
+    starts.sort((a, b) => b.v - a.v);
+    for (const o of starts.slice(0, 5)) swapUp(o.J, pool);
+    const n = Math.max(...starts.map(o => o.J.length)), ranked = () => [...seen.values()].filter(o => o.J.length === n).sort((a, b) => b.v - a.v);
+    const short = ranked().slice(0, 20);
+    seen.clear(); rows = everyRow; rowsW = W;
+    for (const o of short) value(o.J);
+    swapUp(ranked()[0].J, pool);
+    return ranked().slice(0, 6);
+  };
+
+  // The moves to start from (base): the ones you've added, plus the STAB
+  // attacks the best full set uses, or its strongest attack if it uses none
+  const pins = pinned.map((_, j) => j), autos = [];
+  const shown = m => inWeather(m, C, C.fld).type, isStab = j => ci[j] && (S.stab.includes(shown(all[j])) || protean(C));
+  const found = findSets(pins, j => !(ci[j] && S.drop.includes(shown(all[j]))));
+  const picks = found.length ? found[0].J.filter(j => !pins.includes(j) && ci[j]) : [], alone = new Map(picks.map(j => [j, val(all[j])]));
+  picks.sort((a, b) => alone.get(b) - alone.get(a));
+  for (const j of picks.some(isStab) ? picks.filter(isStab) : pins.some(j => ci[j]) ? [] : picks.slice(0, 1)) {
+    // Runners-up: attacks of its type that could take its place in the set for under 5% less, up to three
+    const {J, v} = found[0], alts = idx.filter(x => ci[x] && !J.some(y => moveId(y) === moveId(x)) && shown(all[x]) === shown(all[j]))
+      .map(x => ({c: all[x], d: setVal(J.map(y => y === j ? x : y)) - v})).filter(a => a.d > -Math.log2(1.05)).sort((a, b) => b.d - a.d).slice(0, 3);
+    autos.push({j, m: {...all[j], auto: 1, stab1: isStab(j), shown: shown(all[j]), alts}});
+  }
+  // Your STAB types the best set does without: its best swap for an attack of that type, and how much less it does
+  const skipped = [];
+  if (found.length) {
+    const {J, v} = found[0];
+    for (const t of S.stab) {
+      if (S.drop.includes(t) || J.some(j => ci[j] && shown(all[j]) === t)) continue;
+      const of = idx.filter(j => ci[j] && shown(all[j]) === t).map(j => ({j, v: val(all[j])})).sort((a, b) => b.v - a.v).slice(0, 3);
+      let best = null;
+      for (const {j} of of) for (const x of J) if (!pins.includes(x)) { const d = setVal(J.map(y => y === x ? j : y)) - v; if (!best || d > best.d) best = {t, c: all[j], d}; }
+      if (best) skipped.push(best);
+    }
+  }
+  const B = [...autos.map(a => a.j), ...pins], base = [...autos.map(a => a.m), ...pinned], baseIds = new Set(B.map(moveId));
+  // Left out of the rest: moves already in, and the plain Tera Blast (it's listed by its best Tera type)
+  const cj = idx.filter(j => !baseIds.has(moveId(j)) && !all[j].plainTB), cands = cj.map(j => all[j]);
+  const bm = Float64Array.from(R, (_, i) => B.reduce((x, j) => ci[j] ? Math.max(x, ci[j].b[i]) : x, 0));
+  const P0 = prep(B), fb = Float64Array.from(bm, (_, i) => valAt(i, P0));
+  // What a set (J: the moves beyond base, or a full list with whole) adds to base
+  const score = (J, whole) => {
+    let g = 0, fix = 0, se = 0, wall = 0;
+    const P = prep(whole ? J : [...B, ...J]);
     for (let i = 0; i < N; i++) {
-      let y = bm[i];
+      let y = whole ? 0 : bm[i];
       for (const c of P.atk) if (c.b[i] > y) y = c.b[i];
       g += R[i].w * (valAt(i, P) - fb[i]);
       if (bm[i] < 1 && y >= 1) fix += R[i].w;
       if (bm[i] < 2 && y >= 2) se += R[i].w;
+      if (y < 1) wall += R[i].w;
     }
-    return {g: g / W, fix, se, u: P.u};
+    return {g: g / W, fix, se, wall, u: P.u};
   };
-  const singles = cands.map((c, j) => ({j, c, ...score([j])}));
+  const singles = cj.map(j => ({j, c: all[j], ...score([j])}));
   // one row per type (its best move), plus moves with their own type rules
   const best = new Map(), byGroup = new Map();
   for (const s of singles) {
@@ -1089,13 +1150,14 @@ function compute() {
       if (!(b && hasB) && !(hl && hasH)) rec(t + 1, [...pick, t], hasB || b, hasH || hl);
     }
   };
-  if (k > 0) rec(0, [], !boostLeft, !healLeft);
+  if (S.k === 'auto' && found.length) for (const {J} of found.slice(0, 6)) combos.push({ids: J.filter(j => !B.includes(j)).map(j => all[j]), kept: B.filter(j => J.includes(j)).map(j => all[j]), ...score(J, true)});
+  else if (k > 0) rec(0, [], !boostLeft, !healLeft);
   combos.sort((a, b) => b.g - a.g);
   const cnt = t => R.reduce((s, r, i) => s + (t(bm[i]) ? r.w : 0), 0);
   const tb = best.get('teraBlast');
   // No Tera type adds anything: show it plainly rather than as its first type
   if (tb && tb.g < 1e-9) tb.c = {...tb.c, name: 'Tera Blast'};
-  return {C, R, W, base, cands, singles, top, teraBest: tb && tb.g > 0 ? {t: tb.c.teraT, g: tb.g} : null, combos: combos.slice(0, 6), k, ci, bm, pool, boostLeft, healLeft, close,
+  return {C, R, W, base, skipped, whole: S.k === 'auto' && found.length > 0, cands, singles, top, teraBest: tb && tb.g > 0 ? {t: tb.c.teraT, g: tb.g} : null, combos: combos.slice(0, 6), k, ci, bm, pool, boostLeft, healLeft, close,
     abs: fb.reduce((t, x, i) => t + R[i].w * x, 0) / W + (combos.length ? combos[0].g : 0) + Math.log2(C.top),
     now: {wall: cnt(x => x < 1), neu: cnt(x => x >= 1 && x < 2), se: cnt(x => x >= 2)}};
 }
@@ -1214,12 +1276,13 @@ function render() {
   const R = compute(), C = R.C, W = R.W, u = unit();
   renderControls(C, R);
   // moveset
-  $('moveset').innerHTML = R.base.map(m => `<span class="mv" style="--c:${COL[m.shown || m.type]};background:${COL[m.shown || m.type]}">${esc(m.name)}${m.auto ? `<small>best STAB${srcLabel(m) ? ' · ' + esc(srcLabel(m)) : ''}</small>` : ''}<button data-k="${esc(m.key)}" data-auto="${m.auto ? esc(m.type) : ''}" aria-label="Remove ${esc(m.name)}">×</button></span>`).join('')
-    + (S.drop.length ? '<button class="btn" id="restore">Restore best STAB</button>' : '')
+  $('moveset').innerHTML = R.base.map(m => `<span class="mv" style="--c:${COL[m.shown || m.type]};background:${COL[m.shown || m.type]}">${esc(m.name)}${m.auto ? `<small>${m.stab1 ? 'STAB' : 'main attack'}${srcLabel(m) ? ' · ' + esc(srcLabel(m)) : ''}</small>` : ''}<button data-k="${esc(m.key)}" data-auto="${m.auto ? esc(m.shown) : ''}" aria-label="Remove ${esc(m.name)}">×</button></span>`).join('')
+    + (S.drop.length ? '<button class="btn" id="restore">Restore removed attacks</button>' : '')
     + (R.base.length > 4 ? '<span class="note">More than 4 moves.</span>' : '')
     + (!R.base.length ? '<span class="note">No moves yet.</span>' : '');
-  // Close runners-up to each best STAB: click one to use it instead
+  // Close runners-up to each of these: click one to use it instead
   $('stabalts').innerHTML = R.base.filter(m => m.auto && m.alts.length).map(m => `<div class="alts"><span>Close to ${esc(m.name)}:</span>${m.alts.map(a => `<span class="alt"><button data-swap="${esc(a.c.key)}" title="Use ${esc(a.c.name)} instead">${esc(a.c.name)} ${(2 ** a.d - 1) * 100 > -0.5 ? 'same' : '−' + Math.round((1 - 2 ** a.d) * 100) + '%'}</button></span>`).join('')}</div>`).join('');
+  $('stabalts').innerHTML += R.skipped.map(x => `<div class="alts"><span>No ${esc(x.t)} STAB. With it:</span><span class="alt"><button data-swap="${esc(x.c.key)}" title="Use ${esc(x.c.name)} anyway">${esc(x.c.name)} ${x.d > -Math.log2(1.0005) ? 'same' : `−${((1 - 2 ** x.d) * 100).toFixed(1)}%`}</button></span></div>`).join('');
   const baseKeys = new Set(R.base.map(m => m.key));
   $('addlist').innerHTML = R.pool.filter(m => !baseKeys.has(m.key)).map(m => `<option value="${esc(m.name)}">`).join('');
   const parts = [['Walled (best hit under ×1)', 'var(--red)', R.now.wall], ['Neutral', '#9a929e', R.now.neu], ['Super effective', 'var(--good)', R.now.se]];
@@ -1267,8 +1330,8 @@ function render() {
       ${alts.length ? `<h3>Other ${esc(s.c.type)} moves</h3><p class="note" style="margin:0">${alts.map(a => `${esc(a.c.name)} ${fmt(a.g)} <span>(${esc(moveInfo(a.c))})</span>`).join('<br>')}</p>` : ''}`;
   }
   plans();
-  $('setsh').textContent = R.k > 1 ? `Best ${R.k}-move additions` : 'Best single additions';
-  $('sets').innerHTML = R.combos.map(c => `<div class="set"><div class="n">${fmt(c.g)} <small>damage · ${n(c.fix)} walls broken</small></div><div class="tags">${R.base.map(mvTag).join('')}${c.ids.map(mvTag).join('')}</div><div class="note">${n(R.now.wall - c.fix)} ${u} still walled · ${esc(c.ids.map(m => srcLabel(m)).filter(Boolean).join(', '))}</div></div>`).join('');
+  $('setsh').textContent = R.whole ? 'Best full movesets' : R.k > 1 ? `Best ${R.k}-move additions` : 'Best single additions';
+  $('sets').innerHTML = R.combos.map(c => `<div class="set"><div class="n">${fmt(c.g)} <small>damage · ${n(c.fix)} walls broken</small></div><div class="tags">${(c.kept || R.base).map(mvTag).join('')}${c.ids.map(mvTag).join('')}</div><div class="note">${n(c.wall)} ${u} still walled · ${esc(c.ids.map(m => srcLabel(m)).filter(Boolean).join(', '))}</div></div>`).join('');
   const wl = groups(R, i => R.bm[i] < 1);
   $('wallsub').textContent = R.base.length ? `${u[0].toUpperCase() + u.slice(1)} your current moves can't hit for at least neutral damage, largest groups first. A Pokémon walled under only some of its abilities counts partly.` : '';
   $('walls').innerHTML = R.base.length ? grpHtml(wl, 12) : '';
