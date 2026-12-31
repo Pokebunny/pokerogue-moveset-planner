@@ -193,12 +193,12 @@ const atkV = s => stageMult(s);
 //  - Speed, Defense and Sp. Def: what they do to the damage you take (hp, in the HP system's units)
 // Your own stages last about C.T more attacks (they carry across wild battles), so an attack's change
 // counts on the share T/(T+1) of your hits; a change to the target only helps the hits you still make on it (moreHits).
-// An attack that raises your Attack or Sp. Atk (Torch Song, or Superpower with Contrary) builds up over a set
-// instead (see prep): ub is the stages a use gives, and ob the bonus on its own hits, which there only decides
-// when it's worth using over your best hit.
+// In a set, an attack's changes to your own stats build up with each use instead (see buildUp), raises (Torch Song) and
+// drops (Close Combat) alike: ub is the stages a use gives, ob what they do to its own hits, and uhp the HP they cost,
+// which there only decide when it's worth using over your best hit.
 function statEffects(mv, C) {
-  let x = 1, xt = 1, xd = 1, drop = 0, ob = 1, hp = 0;
-  const ub = {a: 0, s: 0};
+  let x = 1, xt = 1, xd = 1, drop = 0, ob = 1, hp = 0, uhp = 0;
+  const ub = {a: 0, s: 0, d: 0, f: 0, e: 0};
   const notes = [];
   const atkStat = STAGE_OF[attackStat(mv, C)];
   const defStat = mv.cat === 0 ? 'd' : 'f';
@@ -213,17 +213,17 @@ function statEffects(mv, C) {
     notes.push(`${c < 1 ? Math.round(c * 100) + '% ' : ''}${st > 0 ? '+' : '−'}${Math.abs(st)} ${self ? '' : 'target '}${[...stats].map(k => STAT_NAME[k]).join('/')}`);
     if (mv.cat === 2) continue;
     for (const k of stats) {
-      if (self && st > 0 && (k === 'a' || k === 's')) ub[k] += c * st;
-      if (self && k === atkStat) { const y = 1 + c * C.w * (atkV(st) - 1); x *= y; if (st > 0) ob *= y; }
-      else if (self && k === 'e') hp -= c * C.w * C.firstGain(st) / C.hb;
-      else if (self && (k === 'd' || k === 'f')) hp += c * C.w * 0.5 * (1 / stageMult(st) - 1) / C.hb;
+      if (self && k in ub) ub[k] += c * st;
+      if (self && k === atkStat) { const y = 1 + c * C.w * (atkV(st) - 1); x *= y; ob *= y; }
+      else if (self && k === 'e') uhp -= c * C.w * C.firstGain(st) / C.hb;
+      else if (self && (k === 'd' || k === 'f')) uhp += c * C.w * 0.5 * (1 / stageMult(st) - 1) / (k === 'd' ? C.pb : C.sb);
       else if (!self && k === defStat) { const y = 1 + moreHits() * c * (atkV(-st) - 1); xt *= y; if (k === 'd') xd *= y; }
       else if (!self && k === 'e') hp -= moreHits() * c * C.firstGain(-st) / C.hb;
     }
     if (!self && st < 0) drop = Math.max(drop, c);
   }
   // xt: the part from the target's stats, which some abilities block (xd: Defense alone); drop: chance of any drop
-  return {x: x * xt, xt, xd, drop, notes, ob, hp, ub: ub.a || ub.s ? ub : null};
+  return {x: x * xt, xt, xd, drop, notes, ob, hp: hp + uhp, uhp, ub: Object.values(ub).some(v => v) ? ub : null};
 }
 
 // A set's boosting moves, combined: n turns spent, the stages they give, hp: HP lost each turn (Belly Drum's cost is
@@ -290,7 +290,7 @@ function sideEffects(mv, C) {
   if (mv.is.crashes && !A.has('Magic Guard')) hp += (1 - accuracyOf(mv, C) / 100) * 0.5 / HIT_HP();
   // Glaive Rush: you take double damage until your next turn, about half the hits you take
   if (mv.is.takesDouble) hp += 0.5 / C.hb;
-  return {x: x * se.x, time, notes: se.notes, xt: se.xt, xd: se.xd, drop: se.drop, ob: se.ob, ub: se.ub, hp};
+  return {x: x * se.x, time, notes: se.notes, xt: se.xt, xd: se.xd, drop: se.drop, ob: se.ob, ub: se.ub, uhp: se.uhp, hp};
 }
 
 function ctx() {
@@ -303,8 +303,9 @@ function ctx() {
   const nm = k => NATURES[nature][0] === k ? 1.1 : NATURES[nature][1] === k ? 0.9 : 1;
   const at = (m ? m.at : 100) * nm('at') * atMul, sa = (m ? m.sa : 100) * nm('sa');
   const df = (m ? m.df : 100) * nm('df') * (orb && A.has('Marvel Scale') ? 1.5 : 1), sd = (m ? m.sd : 100) * nm('sd');
-  // Bulk against the median, 0.5 to 2: damage taken is divided by it
-  const hb = m ? Math.max(0.5, Math.min(2, bulk100(m.hp, df, sd) / MED_HB)) : 1;
+  // Bulk against the median: damage taken from physical hits is divided by pb, and from special hits by sb. hb: against
+  // an even mix of the two
+  const pb = m ? bulk100(m.hp, df, df) / MED_HB : 1, sb = m ? bulk100(m.hp, sd, sd) / MED_HB : 1, hb = 2 / (1 / pb + 1 / sb);
   // The damage formula against these targets: sets HITS, which the timeline and the rest use
   const R = rowsFor(), W = R.reduce((t, r) => t + r.w, 0), top = Math.max(at, sa), bat = fights().map(k => battleStats(k, top, R, W));
   HITS = Object.fromEntries(fights().map((k, i) => [k, bat[i].hits]));
@@ -324,11 +325,11 @@ function ctx() {
   const wxU = wxAb === 'Mega Sol' ? 1 : TL.share(5);
   // phi(r): share of a target's HP a hit of power index 1 takes; lam: what one unit of HP lost a turn costs (ln)
   const phi = r => bat.reduce((t, b) => t + b.phi(r), 0) / bat.length, r0 = (1 - 0.5 / Math.max(1, hitsPer())) / hb + chip / HIT_HP();
-  const lam = Math.log(lifeTurns(Math.max(0, r0 - 0.25)) / lifeTurns(Math.max(0, r0 - 0.25) + 0.5)) / 0.5;
+  const lam = Math.log(lifeWith(Math.max(0, r0 - 0.25), 0, 0) / lifeWith(Math.max(0, r0 - 0.25) + 0.5, 0, 0)) / 0.5, lamGain = Math.log(lifeWith(r0, 0.15, 0) / lifeWith(r0, 0, 0)) / 0.15;
   // What differs by kind of fight
   const byFight = TLs.map((x, i) => { const u = wxAb === 'Mega Sol' ? 1 : x.share(5); return {kind: fights()[i], TL: x, T: x.T, hits: bat[i].hits, phi: bat[i].phi, turns: bat[i].turns, fldU: tr ? x.share(5) : u, abSt: abilityStages(m, A, proto, x, bat[i].hits, R, W)}; });
-  return {byFight, m, A, abSt, at, sa, sp, T, TL, phi, lam, w: T / (T + 1), firstGain, df, nature, natDef, top: Math.max(at, sa), mold: [...A].some(a => MOLD.has(a)),
-    types: m ? m.t : [], hb, orb, chip, tera: ORDER.includes(S.tera) ? S.tera : '', wx, wxAb, wxU, proto,
+  return {byFight, m, A, abSt, at, sa, sp, T, TL, phi, lam, lamGain, w: T / (T + 1), firstGain, df, nature, natDef, top: Math.max(at, sa), mold: [...A].some(a => MOLD.has(a)),
+    types: m ? m.t : [], hb, pb, sb, orb, chip, tera: ORDER.includes(S.tera) ? S.tera : '', wx, wxAb, wxU, proto,
     tr, trAb, fld: wx + (tr ? '|' + tr : ''), fldU: tr ? TL.share(5) : wxU,
     gnd: !(m && m.t.includes('Flying')) && !A.has('Levitate')};
 }
@@ -487,7 +488,7 @@ function eff(mv, C) {
   const sl = C.A.has('Skill Link'), hf = hitFactor(mv, acc / 100, sl) * Math.min(1, acc / 100) ** 0.5;
   // ng: gain against a target with No Guard, which makes every move hit it too
   return {...mv, raw: mv.raw || mv, type, mvType: mv.type, stab, pacc: acc, pc, crit, ...priorityOf(mv, type, C), st: statusesOf(mv, C),
-    tf: se.time / Math.min(1, acc / 100) ** 1.5, fx: se.notes, ob: se.ob || 1, ub: se.ub || null, hf, xt: se.xt, xd: se.xd, drop: se.drop, hp: se.hp, ng: hf > 0 ? hitFactor(mv, 1, sl) / hf : 1,
+    tf: se.time / Math.min(1, acc / 100) ** 1.5, fx: se.notes, ob: se.ob || 1, ub: se.ub || null, uhp: se.ub ? se.uhp : 0, hf, xt: se.xt, xd: se.xd, drop: se.drop, hp: se.hp, ng: hf > 0 ? hitFactor(mv, 1, sl) / hf : 1,
     k: mv.power / 80 * pm * powerMult(mv, type, before, C) * crit * hf * stat * se.x};
 }
 
@@ -560,9 +561,7 @@ function healOf(m, C, w, r) {
     if (!C.mold && r.abs.includes('Liquid Ooze')) return C.A.has('Magic Guard') ? 0 : -Math.min(1, v);
     if (at >= sa) bonus = 0.1;
   }
-  // A bigger heal wastes more, since you're rarely that low when you use it: half of a full heal, a quarter of Recover
-  v = Math.min(1, C.A.has('Triage') ? v * 1.15 : v);
-  return v * (1 - v / 2) + bonus;
+  return Math.min(1, (C.A.has('Triage') ? v * 1.15 : v) + bonus);
 }
 
 // Type-level multiplier against one target: effectiveness × STAB × both sides' abilities.
@@ -658,43 +657,84 @@ const seeds = (e, r, abs) => e.is.leechSeed && !r.m.t.includes('Grass') && !abs.
 const seedTurns = () => S.pool === 'one' ? 2 : 2 * (hitsPer() - 1);
 
 // ---- Your HP
-// Everything that costs or saves HP is counted in one unit: the damage a median-bulk Pokémon takes each turn, about
-// HIT_HP of its HP. What a set loses each turn (rho) sets how long you last: each turn there's a 4% chance you're
-// forced out and 8% × rho that you faint, over the PARTY_TURNS attacks between party heals (every 10 waves). Lasting
-// longer means more damage dealt, so lifeTurns multiplies a set's value.
-// HIT_HP: the share of a median Pokémon's HP a neutral 80-power same-type hit takes, by the damage formula, from an
-// average fully evolved Pokémon: 0.25 in the wild, 0.33 from a trainer's. Fainting: 8% a turn at the wild rate.
+// How long you last is played out turn by turn: you start at full HP and make attacks until you faint, are forced out
+// (4% a turn) or reach the next party heal (every 10 waves). Each turn the enemy may hit you; draining attacks give HP
+// back, up to full; and a healing move is used at the HP where it lets you make the most attacks, as a turn that isn't one.
+// What a set loses is counted in hits: HIT_HP is the share of a median Pokémon's HP a neutral 80-power same-type hit
+// takes, by the damage formula, from an average fully evolved Pokémon: 0.25 in the wild, 0.33 from a trainer's.
+// FAINT: for the timeline only (boostEnd), your chance of fainting in a turn for each full HP bar lost a turn.
 const HIT = {wild: 0.25, tough: 0.33, one: 0.33}, HIT_HP = () => avgFights(k => HIT[k]), FAINT = 0.5;
 const partyTurns = () => 10 * hitsPer();
-const lifeTurns = rho => { const p = 0.04 + FAINT * HIT_HP() * Math.max(0, rho); return (1 - (1 - p) ** partyTurns()) / p; };
-// The share of a draining attack's healing that counts: the rest comes when you're near full HP
-const DRAIN_KEPT = 1 / 3;
-function lifeWith(rho, heal) {
-  let best = lifeTurns(rho);
-  if (heal > 0) for (let u = 0.05; u <= 0.5; u += 0.05) best = Math.max(best, (1 - u) * lifeTurns(rho - heal * u));
-  return best;
+// The attacks you make, worked out once for a grid of HP lost a turn, HP drained a turn and healing move strength
+// (shares of your HP), for each number of attacks to the next party heal
+const LOSS = [0, 0.02, 0.05, 0.08, 0.12, 0.16, 0.2, 0.25, 0.31, 0.38, 0.48, 0.62, 0.85], GAIN = [0, 0.05, 0.1, 0.15, 0.22, 0.32, 0.5], HEALS = [0, 0.2, 0.35, 0.5, 0.67, 0.85, 1];
+const LIFE_N = 40, HP_N = 24;
+// Hits come on 65% of attacking turns (the rest you knock it out first), and every healing turn, and vary in size
+const HIT_ODDS = 0.65, HIT_SIZES = [[0.5, 0.3], [0.95, 0.4], [1.57, 0.3]];
+let lifeGrid = null, lifeAt = -1, lifeNow = null;
+// Potions from the shop between waves: two Hyper Potions between party heals, each giving back half your HP (no turn
+// spent), used after a knockout (about 5 turns in 8) at the HP where they help most
+const POTIONS = 2, POTION_HP = 0.5, KO_ODDS = 0.625;
+function lifeTable() {
+  const at = (V, hp) => { if (hp <= 1e-9) return 0; const x = Math.min(HP_N, hp * HP_N), j = Math.min(HP_N - 1, x | 0); return V[j] + (V[j + 1] - V[j]) * (x - j); };
+  return LOSS.map(loss => GAIN.map(gain => HEALS.map(heal => {
+    const out = new Float64Array(LIFE_N + 1), hit = loss / HIT_ODDS;
+    // prev[u][j]: attacks still to come with u potions left, at HP j
+    let prev = Array.from({length: POTIONS + 1}, () => new Float64Array(HP_N + 1));
+    for (let n = 1; n <= LIFE_N; n++) {
+      // With the chance to use a potion first
+      const pot = prev.map((P, u) => u ? P.map((x, j) => j ? KO_ODDS * Math.max(x, at(prev[u - 1], Math.min(1, j / HP_N + POTION_HP))) + (1 - KO_ODDS) * x : 0) : P);
+      prev = prev.map((P, u) => {
+        const V = new Float64Array(HP_N + 1);
+        for (let j = 1; j <= HP_N; j++) {
+          const hp = Math.min(1, j / HP_N + gain), up = Math.min(1, j / HP_N + heal);
+          let v = (1 - HIT_ODDS) * at(pot[u], hp), h = 0;
+          for (const [z, p] of HIT_SIZES) { v += HIT_ODDS * p * at(pot[u], hp - hit * z); if (heal) h += p * at(P, up - hit * z); }
+          V[j] = Math.max(1 + 0.96 * v, 0.96 * h);
+        }
+        return V;
+      });
+      out[n] = prev[POTIONS][HP_N];
+    }
+    return out;
+  })));
+}
+const spot = (G, x) => { let j = 0; while (j < G.length - 2 && x > G[j + 1]) j++; return [j, Math.max(0, Math.min(1, (x - G[j]) / (G[j + 1] - G[j])))]; };
+// lost: hits lost a turn (see HIT_HP); gain, heal: shares of your HP drained a turn, and healed by one use
+function lifeWith(lost, gain, heal) {
+  const n = Math.min(LIFE_N - 1e-6, partyTurns());
+  if (n !== lifeAt) {
+    lifeGrid ??= lifeTable();
+    const k = n | 0;
+    lifeNow = lifeGrid.map(a => a.map(b => b.map(o => o[k] + (o[k + 1] - o[k]) * (n - k))));
+    lifeAt = n;
+  }
+  const [a, x] = spot(LOSS, Math.max(0, lost * HIT_HP())), [b, y] = spot(GAIN, Math.max(0, gain)), [c, z] = spot(HEALS, Math.max(0, heal));
+  const mix = (p, q, t) => p + (q - p) * t, L = lifeNow, line = (i, j) => mix(L[i][j][c], L[i][j][c + 1], z);
+  return mix(mix(line(a, b), line(a, b + 1), y), mix(line(a + 1, b), line(a + 1, b + 1), y), x);
 }
 // How often you move first against target r with attack e: its priority, then Speed
 const firstWith = (e, pf) => e.pri < 0 ? 0 : (e.pw || 0) + (1 - (e.pw || 0)) * pf;
 // Recoil and draining go by the damage done, which adds up to the target's HP however many turns that takes. So this gives
-// [HP each use costs, HP each knockout costs].
+// [HP each use costs, HP each knockout costs, share of your HP each knockout drains].
 // HP one use of attack e costs you against target r (negative: saves), y being its power index there
 function moveHp(e, r, C, y) {
-  if (S.draw !== 'on' || !(y > 0)) return [0, 0];
+  if (S.draw !== 'on' || !(y > 0)) return [0, 0, 0];
   const abs = C.mold || e.is.ignoresAbilities ? r.abs.filter(a => UNIGNORABLE.has(a)) : r.abs, guard = C.A.has('Magic Guard'), ooze = r.abs.includes('Liquid Ooze');
   // Damage done, as a share of your own HP
   const lv100 = hp => 2 * (hp ?? 80) + 125, ratio = lv100(r.m.hp) / lv100(C.m && C.m.hp);
   const pf0 = pFirst(C.sp, r.m.sp ?? MED_SP);
-  let hp = e.hp || 0, ko = 0;
+  let hp = e.hp || 0, ko = 0, gain = 0;
   if (e.recoil && !e.is.hpCost && !guard && !C.A.has('Rock Head')) ko += e.recoil * ratio / HIT_HP();
   const heal = (e.drain || 0) * ratio + (seeds(e, r, abs) ? 0.125 * seedTurns() * ratio : 0);
-  if (heal) ko += ooze ? (guard ? 0 : heal / HIT_HP()) : -DRAIN_KEPT * heal / HIT_HP();
+  if (heal && !ooze) gain = Math.min(1, heal);
+  else if (heal && !guard) ko += heal / HIT_HP();
   // Statuses that keep the target from hurting you; a flinch stops its hit this turn if you moved first
   for (const [kinds, c] of e.st || []) for (const k of kinds) if (statusLands(k, e, r, C, abs))
     hp -= c / kinds.length * moreHits() / C.hb * (k === 'flinch' ? (e.pri < 0 ? 0 : pf0) : k === 'brn' ? 0.5 * physShare(r.m) : STATUS_STOP[k] || 0);
   // Rough Skin and Iron Barbs: 1/8 of your HP each hit
   if (e.is.contact && !guard && abs.some(a => CONTACT_HP.has(a))) hp += 0.125 / HIT_HP() * Math.min(5, e.hits === 3.1 && C.A.has('Skill Link') ? 5 : e.hits);
-  return [hp, ko];
+  return [hp, ko, gain];
 }
 
 // ---- The target's condition
@@ -1015,7 +1055,7 @@ function compute() {
   const takenBy = fx => {
     const k = fx.st.e.toFixed(3) + '|' + fx.dm.map(x => x.toFixed(4)).join();
     let a = takenMemo.get(k);
-    if (!a) takenMemo.set(k, a = {hit: Float64Array.from(R, (r, i) => (phys[i] * fx.dm[0] + (1 - phys[i]) * fx.dm[1]) / C.hb), first: Float64Array.from(R, r => pFirst(C.sp * stageMult(fx.st.e), r.m.sp ?? MED_SP))});
+    if (!a) takenMemo.set(k, a = {hit: Float64Array.from(R, (r, i) => phys[i] * fx.dm[0] / C.pb + (1 - phys[i]) * fx.dm[1] / C.sb), first: Float64Array.from(R, r => pFirst(C.sp * stageMult(fx.st.e), r.m.sp ?? MED_SP))});
     return a;
   };
   // Each attack's hits on every target, by weather, and what else it does there (ub: it raises your Attack or Sp.
@@ -1023,7 +1063,7 @@ function compute() {
   // between attacks. null for status moves.
   const ci = all.map(c => {
     if (c.cat === 2) return null;
-    const hits = m => { const o = {}; for (const w of WS) { const cw = inWeather(m, C, w), y = Float64Array.from(R, r => mult(cw, r, C) * cw.k * extra(cw, r, C)), mh = R.map((r, i) => moveHp(cw, r, C, y[i])), hp = Float64Array.from(mh, x => x[0]), koHp = Float64Array.from(mh, x => x[1]); o[w] = {y, hp, koHp, tf: cw.tf, e: cw, pick: hp.map((x, i) => { const pf = pFirst(C.sp, R[i].m.sp ?? MED_SP); return Math.exp(-C.lam * (x + Math.min(1, C.phi(R[i]) * y[i] * cw.tf) / cw.tf * (koHp[i] - (firstWith(cw, pf) - pf) / C.hb))); })}; } return o; };
+    const hits = m => { const o = {}; for (const w of WS) { const cw = inWeather(m, C, w), y = Float64Array.from(R, r => mult(cw, r, C) * cw.k * extra(cw, r, C)), mh = R.map((r, i) => moveHp(cw, r, C, y[i])), hp = Float64Array.from(mh, x => x[0] - (cw.uhp || 0)), koHp = Float64Array.from(mh, x => x[1]), gain = Float64Array.from(mh, x => x[2]); o[w] = {y, hp, koHp, gain, tf: cw.tf, e: cw, pick: hp.map((x, i) => { const pf = pFirst(C.sp, R[i].m.sp ?? MED_SP); const ko = Math.min(1, C.phi(R[i]) * y[i] * cw.tf) / cw.tf; return Math.exp(-C.lam * (x + (cw.uhp || 0) + ko * (koHp[i] - (firstWith(cw, pf) - pf) / C.hb)) + C.lamGain * ko * gain[i]); })}; } return o; };
     // Hits out of Tera too: a Tera Blast variant's are Normal; with a Tera type picked, every move's
     return {a: hits(c), plain: c.plain ? hits(c.plain) : teraOn ? hits(offOf(c)) : null, variant: !!c.teraT, b: Float64Array.from(R, r => mult(c, r, C)), sk: skOf(c), ob: c.ob, ub: c.ub,
       scr: screenOf(c) ? scrArr(c) : null, rule: (POWER_RULES[c.name] || {}).kinds ? POWER_RULES[c.name] : null, m: c};
@@ -1032,7 +1072,7 @@ function compute() {
   const healArr = new Map();
   for (const m of all.filter(isHeal)) {
     const o = {};
-    for (const w of WS) o[w] = R.reduce((t, r) => t + r.w * healOf(m, C, w, r), 0) / W / HIT_HP();
+    for (const w of WS) o[w] = R.reduce((t, r) => t + r.w * healOf(m, C, w, r), 0) / W;
     healArr.set(m.key, o);
   }
   // A set: its weather (the ability's, else its weather move's) and the share of attacks made in it. Ability
@@ -1121,7 +1161,7 @@ function compute() {
     return hitTurns;
   };
   const stageMults = fx => { fx.ma = atkV(fx.st.a); fx.ms = atkV(fx.st.s); fx.md = atkV(fx.st.d); fx.mh = Math.max(C.at * fx.ma, C.sa * fx.ms) / C.top; };
-  // Stages from attacks that raise your Attack or Sp. Atk (Torch Song). Each use adds to them, so like Moxie they
+  // Stages from attacks that raise or lower your own stats (Torch Song, Close Combat). Each use adds to them, so like Moxie they
   // build up: with the attack used on a share u of targets, the average attack has had u × TL.before of them. They add to the boosting move's and your abilities'
   // stages, and help every hit that uses the stat. Tried both using it only where it hits hardest and using it
   // a little more for the boost, keeping the better.
@@ -1132,10 +1172,14 @@ function compute() {
       for (const q of P.parts) { stageMults(q.fx); const lines = linesOf(q, t); for (const i of rows) { bestHit(i, lines, P.F); if (used >= 0) u[used] += q.p * R[i].w / rowsW; } }
       const up = k => u.reduce((s, x, b) => s + x * P.ups[b].ub[k], 0);
       t.parts = P.parts.map(q => {
-        const m = P.F.TL.before, st = {...q.fx.st};
+        const m = P.F.TL.before, st = {...q.fx.st}, dm = [...q.fx.dm];
         let pos = q.fx.pos;
-        for (const k of ['a', 's']) { const v = Math.min(6, st[k] + up(k) * m); pos += Math.max(0, v) - Math.max(0, st[k]); st[k] = v; }
-        return {...q, fx: {...q.fx, st, pos}};
+        for (const k in st) {
+          const v = Math.max(-6, Math.min(6, st[k] + up(k) * m));
+          if (k === 'd' || k === 'f') dm[k === 'd' ? 0 : 1] *= stageMult(st[k]) / stageMult(v);
+          pos += Math.max(0, v) - Math.max(0, st[k]); st[k] = v;
+        }
+        return {...q, fx: {...q.fx, st, pos, dm}};
       });
       const v = total(t);
       if (v > bv) { bv = v; best = t; }
@@ -1148,7 +1192,7 @@ function compute() {
   //    an orb) against what a healing move gives back
   // With an out object, the parts are left in it instead: dmg, hp, heal and t, the turns each target takes (setup aside)
   const total = (P, out) => {
-    let dmg = 0, hp = 0, heal = 0;
+    let dmg = 0, hp = 0, heal = 0, gain = 0;
     for (const q of P.parts) {
       let tt = 0;
       const fx = q.fx, tk = takenBy(fx), over = out ? 0 : fx.n * P.F.hits / P.F.T, w0 = q.w;
@@ -1157,7 +1201,7 @@ function compute() {
       // Moving first with each: always + bySpeed × your chance by Speed
       const always = os.map(o => o.e.pri < 0 ? 0 : o.e.pw || 0), bySpeed = os.map((o, k) => o.e.pri < 0 ? 0 : 1 - always[k]);
       const scr = lines.filter(x => x.L.c.scr).map(x => x.L), none = P.F.turns(0), {hit: tkHit, first} = tk, off = out ? out.t : null;
-      let d = 0, l = 0;
+      let d = 0, l = 0, got = 0;
       for (const i of rows) {
         let b = -1, top = 0;
         for (let k = 0; k < n; k++) { const z = zs[k][i] * obs[k]; if (z > top) { top = z; b = k; } }
@@ -1172,48 +1216,58 @@ function compute() {
         }
         if (off) off[i] += q.p * hit;
         d += w * v; l += w * lost; tt += w * turns;
+        if (b >= 0) got += w * os[b].gain[i];
       }
       dmg += q.p * d;
       // HP lost a turn, setup turns included
-      hp += q.p * (l / tt + fx.hp);
+      hp += q.p * (l / tt + fx.hp); gain += q.p * got / tt;
       let b = 0;
       for (const x of P.heals) b = Math.max(b, x[w0]);
       heal += q.p * b;
     }
-    if (out) return Object.assign(out, {dmg, hp, heal});
-    return dmg + rowsW * Math.log2(lifeWith(hp + C.chip / HIT_HP(), heal));
+    if (out) return Object.assign(out, {dmg, hp, heal, gain});
+    return dmg + rowsW * Math.log2(lifeWith(hp + C.chip / HIT_HP(), gain, heal));
   };
   // Picking your moment to set up. Going through a stretch enemy by enemy, at each one you either just attack, or set up
   // and then attack, whichever takes fewer turns over that enemy and the ones still to come. So when an enemy takes two
   // hits, or one after a boost, setting up is free and the boost carries on. a: the set without the boost, b: with it.
   // Turns are compared in log₂ like the rest of the score, so a few targets you can barely hurt don't outweigh the others.
   const adaptive = (a, P1) => {
-    const F = P1.F, E = enemies(F.kind), b = total(P1, {t: new Float64Array(N)});
-    const n = P1.parts[0].fx.n, stay = 1 - boostEnd(C.hb, C.chip);
-    // now: what setting up against target i gains (or costs) there and then; boosts: what being boosted already gains
-    const now = new Float64Array(N);
-    let l0 = 0, l1 = 0;
-    for (const i of rows) { const w = R[i].w / rowsW, x = Math.log2(a.t[i]); l0 += w * x; l1 += w * Math.log2(b.t[i]); now[i] = x - Math.log2(n + b.t[i]); }
-    const m0 = 2 ** l0, m1 = 2 ** l1, boosts = l0 - l1;
-    // Backwards from the last enemy: gained from here on, already boosted (on) or not yet (off), and the chance to set up
-    let on = 0, off = 0;
-    const ups = [];
-    for (let k = E.length - 1; k >= 0; k--) {
-      const next = k + 1 < E.length ? E[k + 1] / E[k] : 0, wait = next * stay ** m0 * off, go = next * stay ** m1 * on;
-      let v = 0, u = 0;
-      for (const i of rows) { const x = now[i] + go; if (x > wait) { v += R[i].w * x; u += R[i].w; } else v += R[i].w * wait; }
-      off = v / rowsW; on = boosts + go; ups[k] = u / rowsW;
-    }
-    // Enemies met, and the share of them met boosted
-    let left = 1, done = 0, met = 0, boosted = 0, setups = 0;
-    for (let k = 0; k < E.length; k++) {
-      done += left * ups[k]; setups += left * ups[k]; left *= 1 - ups[k];
-      met += left + done; boosted += done;
-      const next = k + 1 < E.length ? E[k + 1] / E[k] : 0;
-      left *= next * stay ** m0; done *= next * stay ** m1;
-    }
-    const t0 = (met - boosted) * m0, t1 = boosted * m1, hp = (t0 * a.hp + t1 * b.hp + setups * n / C.hb) / (t0 + t1 + setups * n);
-    return a.dmg + rowsW * (off / met + Math.log2(lifeWith(hp + C.chip / HIT_HP(), Math.max(a.heal, b.heal))));
+    const F = P1.F, E = enemies(F.kind), K = E.length, n = P1.parts[0].fx.n, chip = C.chip / HIT_HP(), stay = 1 - boostEnd(C.hb, C.chip);
+    const b = total(P1, {t: new Float64Array(N)}), next = k => k + 1 < K ? E[k + 1] / E[k] : 0;
+    const gm = t => { let l = 0; for (const i of rows) l += R[i].w * Math.log2(t[i]); return 2 ** (l / rowsW); };
+    const a0 = gm(a.t), b0 = gm(b.t);
+    // The targets to set up against at each enemy, working backwards from the last. safer: what lasting longer with the
+    // boost (moving first, Defense) is worth at each enemy
+    const plan = safer => {
+      let on = 0, off = 0;
+      const picks = [];
+      for (let k = K - 1; k >= 0; k--) {
+        const wait = next(k) * stay ** a0 * off, go = next(k) * stay ** b0 * on + safer, pick = picks[k] = new Uint8Array(N);
+        let v = 0;
+        for (const i of rows) { const x = Math.log2(a.t[i] / (n + b.t[i])) + go; if (x > wait) { pick[i] = 1; v += R[i].w * x; } else v += R[i].w * wait; }
+        off = v / rowsW; on = Math.log2(a0 / b0) + go;
+      }
+      return picks;
+    };
+    // What following a plan is worth. left, done: the chance of being at an enemy not yet boosted, and boosted
+    const follow = picks => {
+      let left = 1, done = 0, met = 0, boosted = 0, setups = 0, won = 0;
+      for (let k = 0; k < K; k++) {
+        let up = 0, got = 0;
+        for (const i of rows) if (picks[k][i]) { up += R[i].w; got += R[i].w * Math.log2(a.t[i] / (n + b.t[i])); }
+        up /= rowsW;
+        won += left * got / rowsW + done * Math.log2(a0 / b0);
+        done += left * up; setups += left * up; left *= 1 - up;
+        met += left + done; boosted += done;
+        left *= next(k) * stay ** a0; done *= next(k) * stay ** b0;
+      }
+      const t0 = (met - boosted) * a0, t1 = boosted * b0, all = t0 + t1 + setups * n;
+      const hp = (t0 * a.hp + t1 * b.hp + setups * n / C.hb) / all, gain = (t0 * a.gain + t1 * b.gain) / all;
+      return a.dmg + rowsW * (won / met + Math.log2(lifeWith(hp + chip, gain, Math.max(a.heal, b.heal))));
+    };
+    const lasts = Math.log2(lifeWith(b.hp + chip, b.gain, b.heal) / lifeWith(a.hp + chip, a.gain, a.heal)), v = follow(plan(0));
+    return lasts > 0.01 ? Math.max(v, follow(plan(lasts))) : v;
   };
   // The same for a weather move, which runs out: 4 turns after the one it takes, and it can be set up again once it has.
   // b: the set with its weather always up. The share of attacks in the weather is returned too.
@@ -1255,8 +1309,8 @@ function compute() {
       D = to.map(x => x * s);
     }
     const gained = V[0] / met, all = met * m0 / 2 ** gained, u = Math.min(1, setups * LAST / all);
-    const hp = (all * (a.hp + (b.hp - a.hp) * u) + setups / C.hb) / (all + setups);
-    return {v: a.dmg + rowsW * (gained + Math.log2(lifeWith(hp + C.chip / HIT_HP(), a.heal + (b.heal - a.heal) * u))), u};
+    const hp = (all * (a.hp + (b.hp - a.hp) * u) + setups / C.hb) / (all + setups), drained = all * (a.gain + (b.gain - a.gain) * u) / (all + setups);
+    return {v: a.dmg + rowsW * (gained + Math.log2(lifeWith(hp + C.chip / HIT_HP(), drained, a.heal + (b.heal - a.heal) * u))), u};
   };
   // A whole set's score: per target, in log₂, averaged over the kinds of fight. In each, the boosting or weather
   // move is only used where that's better than leaving it.
@@ -1270,10 +1324,10 @@ function compute() {
       let best = -Infinity, bu = 0;
       for (const t of tries) { const x = total(t) / rowsW; if (x > best) { best = x; bu = t.u; } }
       if (P.boosts) {
-        const P0 = prep(J.filter(x => !isBoost(all[x])), F), a = total(P0, {t: new Float64Array(N)}), x = a.dmg / rowsW + Math.log2(lifeWith(a.hp + C.chip / HIT_HP(), a.heal));
+        const P0 = prep(J.filter(x => !isBoost(all[x])), F), a = total(P0, {t: new Float64Array(N)}), x = a.dmg / rowsW + Math.log2(lifeWith(a.hp + C.chip / HIT_HP(), a.gain, a.heal));
         if (x > best) { best = x; bu = 0; }
         const z = P.wm ? adaptiveWeather(a, prep(J, F, true)) : {v: adaptive(a, P), u: P.u};
-        if (z.v / rowsW > best) { best = z.v / rowsW; bu = z.u; }
+        if (z.v / rowsW > best) { best = z.v / rowsW; bu = z.u ?? P.u; }
       }
       v += best / Fs.length; u += (P.wm ? bu : P.u) / Fs.length;
     }
@@ -1310,11 +1364,13 @@ function compute() {
     for (const j of pool) if (ci[j]) solo.set(j, setVal([j]));
     pool = [...pool].sort((a, b) => (solo.get(b) ?? 0) - (solo.get(a) ?? 0)).filter(j => {
       const m = all[j], k = m.type + m.cat;
-      return !ci[j] || (kept[k] = (kept[k] || 0) + 1) <= 3 || m.ub || m.drain || m.pri > 0 || ci[j].scr || OWN_ROW.some(o => m.is[o]) || Object.values(WX_FLAGS).some(o => m.is[o]);
+      return !ci[j] || (kept[k] = (kept[k] || 0) + 1) <= 3 || (m.ub && Object.values(m.ub).some(v => v > 0)) || m.drain || m.pri > 0 || ci[j].scr || OWN_ROW.some(o => m.is[o]) || Object.values(WX_FLAGS).some(o => m.is[o]);
     });
     const starts = [];
     const sup = pool.filter(j => isBoost(all[j]) || isHeal(all[j])), stored = pool.filter(j => all[j].is.stagePower);
-    for (const b of [[], ...sup.map(j => [j]), ...sup.filter(j => isBoost(all[j])).flatMap(j => stored.map(x => [j, x]))]) {
+    // A boosting move is tried with both your best physical and your best special attack
+    const hardest = [0, 1].map(c => pool.find(j => ci[j] && all[j].cat === c && !stored.includes(j))).filter(j => j !== undefined);
+    for (const b of [[], ...sup.map(j => [j]), ...sup.filter(j => isBoost(all[j])).flatMap(j => [...stored, ...hardest].map(x => [j, x]))]) {
       let J = [...fixed, ...b];
       if (!fits(J) || J.length > size) continue;
       while (J.length < size) {

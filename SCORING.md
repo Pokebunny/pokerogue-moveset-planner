@@ -67,14 +67,16 @@ So a weaker attacker, or a bulkier target, makes setting up worth more.
 
 Each turn there's a chance you faint or are forced out, which ends it: 4%
 plus about 9% (11% in tough fights) divided by your bulk. Bulk is level-100 HP ×
-average defense against the median, from half to double. An orb's status damage
-adds to it, and Poison Heal takes 4% off.
+Defense for physical hits and HP × Sp. Def for special ones, against the median;
+here it's an even mix of the two. An orb's status damage adds to it, and Poison Heal takes 4% off.
 
 - **You pick your moment to set up.** At each enemy in the stretch, the planner
   compares attacking now with setting up now, over that enemy and the ones still
   to come, and takes whichever needs fewer turns. If an enemy takes two hits, or
   one after a boost, setting up is free and the boost carries on. If it's never
   worth it, the move adds nothing.
+  What the boost does to how long you last (moving first, Defense) counts in
+  that choice too, when that comes out ahead.
 - **Setting up is also a turn of taking hits.**
 - **Weather moves** work the same way, but the weather runs out 4 turns after
   the one it takes. The planner counts the turns left at each enemy, and can set
@@ -87,12 +89,18 @@ adds to it, and Poison Heal takes 4% off.
 Everything that costs or saves HP is counted in one unit: what a median Pokémon
 loses each turn. By the damage formula, a neutral 80-power same-type hit takes
 25% of its HP from a wild Pokémon and 33% from a trainer's. What your set loses
-each turn decides how many attacks you get between party heals (every 10 waves): each
-turn, a 4% chance of being forced out plus the chance of fainting above.
+each turn decides how many attacks you get between party heals (every 10 waves).
+
+That is played out turn by turn, from full HP. Each turn you may take a hit
+(small, normal or big), draining gives HP back, up to full, and there's a 4%
+chance you're forced out. It ends when you faint or reach the party heal. A
+healing move is used at the HP where it gets you the most attacks. You also get
+two Hyper Potions from the shop, each giving back half your HP between enemies
+without costing a turn.
 
 | What | HP it costs or saves |
 |---|---|
-| Damage taken | One hit for each turn the target takes to knock out, less the last one if you move first. Each is divided by your bulk, by the target's mix of physical and special hits |
+| Damage taken | One hit for each turn the target takes to knock out, less the last one if you move first. Physical hits are divided by your HP and Defense, special hits by your HP and Sp. Def, by the target's mix of the two |
 | Defense and Sp. Def changes, screens, weather bulk | Cut that damage |
 | Priority | Moves first, so it saves the hit on the turn it knocks out. Negative priority always takes it |
 | Recoil | Its share of the damage dealt, which adds up to the target's HP however many hits that takes; not with Rock Head or Magic Guard |
@@ -100,7 +108,7 @@ turn, a 4% chance of being forced out plus the chance of fainting above.
 | Crash on a miss | Half your HP × the chance to miss |
 | Rough Skin, Iron Barbs | 1/8 of your HP each hit |
 | Glaive Rush | Double damage on about half the hits you take |
-| Draining | A third of what it heals, counted from the damage dealt like recoil; the rest comes when you're near full HP. Costs like recoil against Liquid Ooze |
+| Draining | What it heals, from the damage dealt, up to full HP. Costs like recoil against Liquid Ooze |
 | Status orbs, Solar Power | Their damage each turn |
 
 ### The target's condition
@@ -124,9 +132,9 @@ These aren't in PokeRogue's code and can't be worked out from it:
 | Number | Value | Why |
 |---|---|---|
 | Mix of fights | Half wild, half trainers | Wild waves are most of a run, trainers are what ends it |
-| Draining's worth | A third of what it heals | The rest comes when you're near full HP |
+| Potions | 2 Hyper Potions between party heals | The shop sells them, but money is shared with the rest of the team |
 | Being forced out | 4% a turn | Forced switches and the like |
-| Fainting | Half the share of HP lost each turn | You switch out or heal before many knockouts |
+| Fainting, for how long boosts last | Half the share of HP lost each turn | You switch out or heal before many knockouts |
 | Your IVs and level | 28, and 5% under the level cap | A regular player's |
 
 ## Targets
@@ -397,13 +405,12 @@ and gains less from the start it gets.
 
 ### Stat changes from attacks
 
-An attack's own stat change counts on the share of your hits it lasts for
-(Draco Meteor, Close Combat). A change to the target counts on the hits you
+An attack's changes to your own stats build up (below). A change to the target counts on the hits you
 still make on it.
 
-**Attacks that raise your Attack or Sp. Atk** (Torch Song, Fiery Dance, or
-Superpower with Contrary) build up like Moxie, and the stages help every hit
-that uses the stat:
+**Attacks that raise or lower your own stats** (Torch Song, Close Combat) build
+up like Moxie, since the stages stay from one enemy to the next. They change
+every hit that uses the stat, the damage you take and who moves first:
 
 - They count at their average over the stretch: stages per use × the share of
   targets the attack is used on × the attacks that came before.
@@ -424,14 +431,14 @@ it takes (see the timeline).
 
 ## Healing moves
 
-A healing move gives back HP but takes a turn. The planner tries spending up to
-half your turns on it and keeps the best, so it's worth the most when the heal
+A healing move gives back HP but takes a turn. The planner uses it at the
+HP where it helps most (see your HP), so it's worth the most when the heal
 outpaces the damage you take, and nothing when your set already loses little.
 **A moveset gets one healing move**, beside its boosting move.
 
 - A healing turn is a turn you don't attack.
-- Bigger heals waste more: a heal of share *h* of your HP counts as
-  *h* × (1 − *h* / 2).
+- Healing past full HP is wasted.
+- Potions leave less for it to do.
 - Draining attacks, Defense boosts and screens leave less for it to do.
 
 | Move | Heal |
@@ -574,7 +581,8 @@ so the planner:
 1. Keeps the three best attacks of each type and category, plus status moves
    and attacks with an effect of their own or that need weather.
 2. Fills a set one move at a time, once with each boosting or healing
-   move and once with neither.
+   move and once with neither. Boosting moves are also tried starting from your
+   best physical and best special attack.
 3. Swaps single moves in the best few until nothing helps.
 
 This runs on a sample of the targets, then the best sets are compared on all of
