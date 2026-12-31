@@ -42,14 +42,28 @@ timeline everything that grows or runs out is counted on. Unless you pick tough
 fights or one Pokémon, sets are scored half on wild stretches and half on
 trainer fights.
 
-| Fight | Enemies in a stretch | Attacks each | Attacks you get, at median bulk |
-|---|---|---|---|
-| Wild | 3.7 on average, from PokeRogue's encounter rules: 79% of stretches have a second, 62% a third, 22% a sixth | 1.5 | about 3.8 |
-| Tough fights | 5.2, the rest of the team | 1.2 | about 4.6 |
-| One Pokémon | 3 or 4 health bars | 1 | about 3 |
+| Fight | Enemies in a stretch | Attacks each, for a strong attacker |
+|---|---|---|
+| Wild | 3.7 on average, from PokeRogue's encounter rules: 79% of stretches have a second, 62% a third, 22% a sixth | about 1.2 |
+| Tough fights | 5.2, the rest of the team | about 1.6 |
+| One Pokémon | 3 or 4 health bars | 1 or more a bar |
 
-Each turn there's a chance you faint or are forced out, which ends it: 4% plus
-8% divided by your bulk (12% at median bulk; 8% to 20%). Bulk is level-100 HP ×
+**Attacks each** comes from PokeRogue's damage formula, worked out for your
+Pokémon's attacking stat against every target:
+
+- At waves 25, 55, 95, 145 and 185, averaged. Wild Pokémon are at the wave's
+  base level, a trainer's average 1.17 times it. You're counted 5% under the
+  level cap.
+- Your IVs count as 28. Eggs keep the better of two rolls and the game keeps
+  your best IV of each species, which averages 28 after five eggs. Wild
+  Pokémon's IVs are random, and trainers' rise with the wave.
+- With hits as strong as a best set's, measured over 69 Pokémon.
+- About 1 in 8 Pokémon in tough fights has a second health bar.
+
+So a weaker attacker, or a bulkier target, makes setting up worth more.
+
+Each turn there's a chance you faint or are forced out, which ends it: 4%
+plus about 9% (11% in tough fights) divided by your bulk. Bulk is level-100 HP ×
 average defense against the median, from half to double. An orb's status damage
 adds to it, and Poison Heal takes 4% off.
 
@@ -66,10 +80,10 @@ adds to it, and Poison Heal takes 4% off.
 ### Your HP
 
 Everything that costs or saves HP is counted in one unit: what a median Pokémon
-loses each turn, about a quarter of its HP. What your set loses each turn
-decides how many attacks you get between party heals (every 10 waves, about 13
-attacks): each turn, a 4% chance of being forced out and 8% × the HP lost of
-fainting. Halving the damage you take is worth about ×1.25, taking none ×1.6.
+loses each turn. By the damage formula, a neutral 80-power same-type hit takes
+25% of its HP from a wild Pokémon and 33% from a trainer's. What your set loses
+each turn decides how many attacks you get between party heals (every 10 waves): each
+turn, a 4% chance of being forced out plus the chance of fainting above.
 
 | What | HP it costs or saves |
 |---|---|
@@ -86,17 +100,30 @@ fainting. Halving the damage you take is worth about ×1.25, taking none ×1.6.
 
 ### The target's condition
 
-Statuses and stat drops only matter while the target is still standing. In the
-wild a third of hits are followed by another on the same target, in a trainer
-fight a sixth, and against a boss all but the last. The default mixes the first
-two.
+Statuses and stat drops only matter while the target is still standing, so they
+count on the hits that follow on the same target, from the attacks each enemy
+takes (above).
 
 - **Statuses** do their damage on those turns, and stop some of the target's:
   burn half its physical damage, paralysis 40%, sleep and freeze 80%, confusion
   a third. A flinch stops its hit if you moved first.
 - **Drops to the target's stats** (Lumina Crash) help those later hits.
-- **Hex, Venoshock and the like** double if any attack in the set, or your
-  ability, has already given the target the status.
+- **Hex, Venoshock and the like** double on the later hits if your ability, or
+  another attack you opened with, gave the target the status. That opening hit
+  counts at its own damage and accuracy.
+
+### Judgment calls
+
+These aren't in PokeRogue's code and can't be worked out from it:
+
+| Number | Value | Why |
+|---|---|---|
+| Mix of fights | Half wild, half trainers | Wild waves are most of a run, trainers are what ends it |
+| Cost of a healing turn | 0.6 of an attack | You pick when to heal; set by how often a heal should make the set |
+| Draining's worth | A third of what it heals | The rest comes when you're near full HP |
+| Being forced out | 4% a turn | Forced switches and the like |
+| Fainting | 0.32 × the share of HP lost each turn | You switch out or heal before most knockouts |
+| Your IVs and level | 28, and 5% under the level cap | A regular player's |
 
 ## Targets
 
@@ -355,13 +382,9 @@ the attacks in a stretch (see the timeline):
 | Intrepid Sword, Dauntless Shield | +1 Attack / Defense whenever you're sent out, which is when stages reset |
 | Download | +1 Attack against targets with lower Defense than Sp. Def, else +1 Sp. Atk: split by the pool's share |
 
-The k-th attack in a window has had k − 1 turns, and for a median attacker KOs
-come about one per 1.5 attacks against wild Pokémon, one per 1.2 in a trainer
-fight, and never against a single boss (it has several health bars). Harder
-hitters KO more often: the rate is scaled by (your better attacking stat ÷ the
-median fully evolved Pokémon's, both with a +10% nature)², up to 0.95 an
-attack. A KO ability averages (KO rate) × the attacks that came before: about
-2.4 in the wild and 2.2 in tough fights at median bulk. The
+The k-th attack in a window has had k − 1 turns, and KOs come once per attacks
+each enemy takes (above), so more often for harder hitters, and never against a
+single boss (it has several health bars). The
 counted stages are shown beside your Pokémon. A boosting move adds to them,
 and gains less from the start it gets.
 
@@ -399,8 +422,8 @@ half your turns on it and keeps the best, so it's worth the most when the heal
 outpaces the damage you take, and nothing when your set already loses little.
 **A moveset gets one healing move**, beside its boosting move.
 
-- A healing turn is priced at 0.53 of an attack, since you pick when to use it.
-  That number is set so that about 30% of Pokémon want one.
+- A healing turn is priced at 0.6 of an attack, since you pick when to use it.
+  That number is set so that about 10% of Pokémon want one.
 - Bigger heals waste more: a heal of share *h* of your HP counts as
   *h* × (1 − *h* / 2).
 - Draining attacks, Defense boosts and screens leave less for it to do.
