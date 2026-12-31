@@ -17,6 +17,7 @@ yours goes down?** That's the turns you last, divided by the turns each one take
    turns, so extra power can't hide them.
 3. Against each target, your set uses the attack that takes the **fewest
    turns**. On a tie, it's the one that costs you less HP, then the stronger.
+   Sets that tie are told apart by how hard they hit.
 4. The score is the average of −log₂ of those turns over all targets, plus log₂
    of the turns you last (see your HP).
 5. A move's value is how much it raises the score, shown as extra knockouts.
@@ -59,6 +60,8 @@ Pokémon's attacking stat against every target:
   Pokémon's IVs are random, and trainers' rise with the wave.
 - With hits as strong as a best set's, measured over 69 Pokémon.
 - About 1 in 8 Pokémon in tough fights has a second health bar.
+- A single boss's hit stops at the end of a health bar, unless what's left over
+  is worth 2 more bars (it breaks 1 more), 4 (2 more) and so on.
 
 So a weaker attacker, or a bulkier target, makes setting up worth more.
 
@@ -73,8 +76,9 @@ adds to it, and Poison Heal takes 4% off.
   one after a boost, setting up is free and the boost carries on. If it's never
   worth it, the move adds nothing.
 - **Setting up is also a turn of taking hits.**
-- **Weather** covers the attacks made in its turns, not all of them: about
-  three-quarters for a weather move. Setting it up again counts if that's better.
+- **Weather moves** work the same way, but the weather runs out 4 turns after
+  the one it takes. The planner counts the turns left at each enemy, and can set
+  it up again once it's gone.
 - **Moxie, Speed Boost, Torch Song and Rage Fist** count at their average over
   the attacks in a stretch.
 

@@ -879,7 +879,11 @@ function battleStats(kind, top, R, W) {
   for (let j = 0; j < table.length; j++) {
     const z = 2 ** (j / TURN_STEP - TURN_LOW);
     for (const p of mid) for (const v of SPREAD) {
-      const n = Math.ceil(1 / (z * p / mid.avg * (1 + v)) - 1e-9);
+      const h = z * p / mid.avg * (1 + v);
+      let n = Math.ceil(1 / h - 1e-9);
+      // A hit stops at the end of a boss's health bar, unless what's left over is worth 2 more bars (it then breaks 1
+      // more), 4 (2 more) and so on
+      if (kind === 'one' && h >= 3) n = 1 / Math.min(bars, 1 + Math.floor(Math.log2(h - 1)));
       table[j] += (kind === 'tough' ? n + TWO_BARS * Math.max(0, 2 - n) : n) / mid.length / SPREAD.length;
     }
   }
@@ -904,7 +908,7 @@ const boostWindow = () => avgFights(k => enemies(k).reduce((a, b) => a + b) * HI
 // 20%). Status damage from an orb adds to the fainting part as in the HP system; Poison Heal takes off 4%.
 const boostEnd = (hb, chip = 0) => 0.04 + Math.max(0, FAINT * (HIT_HP() * (1 - 0.5 / Math.max(1, hitsPer())) / hb + chip));
 // T: attacks you get on average. before: how many came before one, on average. share(d): the share made in the first d
-// turns. recasts(d): how many more times something lasting d turns has to be set up.
+// turns.
 function timeline(kind, hb, chip) {
   const E = enemies(kind), h = HITS[kind], p = boostEnd(hb, chip), q = [];
   for (let t = 0; t < E.length * h; t++) {
@@ -914,7 +918,7 @@ function timeline(kind, hb, chip) {
     q.push(e * (1 - p) ** t);
   }
   const T = q.reduce((a, b) => a + b), share = d => q.reduce((a, x, t) => a + x * Math.max(0, Math.min(1, d - t)), 0) / T;
-  return {T, share, before: q.reduce((a, x, t) => a + x * t, 0) / T, recasts: d => q.reduce((a, x, t) => a + (t && t % d === 0 ? x : 0), 0)};
+  return {T, share, before: q.reduce((a, x, t) => a + x * t, 0) / T};
 }
 const boostWhy = () => S.pool === 'tough' ? 'the rest of the trainer\'s team' : S.pool === 'one' ? 'one attack per health bar' : 'a wild stretch, before the next trainer battle, mystery encounter or new biome, or the rest of a trainer\'s team,';
 // Share of attacks made Terastallized. PokeRogue allows one Tera every 10 waves, lasting until the next trainer
@@ -1057,20 +1061,19 @@ function compute() {
   };
   // F: C with one kind of fight's timeline
   const Fs = C.byFight.map(x => ({...C, ...x, ph: Float64Array.from(R, x.phi)}));
-  const prep = (J, F, recast) => {
+  const prep = (J, F, always) => {
     const sup = J.filter(j => !ci[j]).map(j => all[j]), atk = J.filter(j => ci[j]).map(j => ci[j]);
     // Hex and the like: another attack in the set may already have given the target the status
     if (S.draw === 'on') atk.forEach((c, x) => { if (c.rule) atk[x] = withStatuses(c, atk); });
     const boosts = sup.filter(isBoost), heals = sup.filter(isHeal).map(m => healArr.get(m.key));
     const wm = C.wx ? '' : (boosts.find(m => m.weather) || {}).weather || '';
     // uA: share in your abilities' field; uM: in your weather move's. With a terrain ability as well, the move's
-    // weather is counted inside the terrain's window. Healing uses up about one of the 4 turns. recast: set it up
-    // again each time it runs out.
-    const uA = C.fld ? F.fldU : 0, uM = !wm ? 0 : recast ? 1 : F.TL.share(heals.length ? 3.2 : 4);
+    // weather is counted inside the terrain's window. Healing uses up about one of the 4 turns.
+    // always: as if it were up on every attack (see adaptiveWeather)
+    const uA = C.fld ? F.fldU : 0, uM = !wm ? 0 : always ? 1 : F.TL.share(heals.length ? 3.2 : 4);
     const segs = !wm ? [['', 1 - uA], [C.fld, uA]] : !C.tr ? [['', 1 - uM], [wm, uM]]
       : [['', 1 - Math.max(uA, uM)], [C.fld, Math.max(0, uA - uM)], [wm + '|' + C.tr, uM]];
     let parts = segs.filter(([, p]) => p > 1e-9).map(([w, p]) => ({w, p, fx: setupFx(boosts, F, w)}));
-    if (recast) for (const q of parts) q.fx.n += F.TL.recasts(heals.length ? 3 : 4);
     // Tera Blast in a Tera type counts as Terastallized on the Tera share of attacks only
     if (teraOn || atk.some(c => c.variant)) { const t = teraShare(); parts = parts.flatMap(q => [{...q, p: q.p * t}, {...q, p: q.p * (1 - t), off: true}]).filter(q => q.p > 0); }
     const H = [...new Set(J.map(j => all[j].hz).filter(Boolean))];
@@ -1092,7 +1095,7 @@ function compute() {
     let L = memo.get(id);
     if (!L) {
       if (memo.size > 60) memo.clear();
-      memo.set(id, L = {o, c, t: new Float64Array(N), z: new Float64Array(N), sets: new Set()});
+      memo.set(id, L = {o, c, t: new Float64Array(N), z: new Float64Array(N), y: new Float64Array(N), sets: new Set()});
     }
     if (!L.sets.has(rows)) {
       L.sets.add(rows);
@@ -1101,6 +1104,7 @@ function compute() {
         const raw = o.y[i] * (unaware[i] ? 1 : mul) / (c.ub ? c.ob : 1), ph = F.ph[i] * (P.H.length ? hzMul(i, P.H) : 1);
         // On a tie, the attack costing less HP, then the stronger one
         L.t[i] = raw > 0 ? F.turns(ph * raw * o.tf) * o.tf : F.turns(0);
+        L.y[i] = 1e-3 * Math.log2(Math.max(raw, 0.125));
         L.z[i] = raw > 0 ? o.pick[i] / L.t[i] * (1 + 1e-4 * Math.min(20, raw)) : 0;
       }
     }
@@ -1149,7 +1153,7 @@ function compute() {
       let tt = 0;
       const fx = q.fx, tk = takenBy(fx), over = out ? 0 : fx.n * P.F.hits / P.F.T, w0 = q.w;
       stageMults(fx);
-      const lines = linesOf(q, P), n = lines.length, zs = lines.map(x => x.L.z), ts = lines.map(x => x.L.t), obs = lines.map(x => x.ob), os = lines.map(x => x.L.o);
+      const lines = linesOf(q, P), n = lines.length, zs = lines.map(x => x.L.z), ys = lines.map(x => x.L.y), ts = lines.map(x => x.L.t), obs = lines.map(x => x.ob), os = lines.map(x => x.L.o);
       // Moving first with each: always + bySpeed × your chance by Speed
       const always = os.map(o => o.e.pri < 0 ? 0 : o.e.pw || 0), bySpeed = os.map((o, k) => o.e.pri < 0 ? 0 : 1 - always[k]);
       const scr = lines.filter(x => x.L.c.scr).map(x => x.L), none = P.F.turns(0), {hit: tkHit, first} = tk, off = out ? out.t : null;
@@ -1159,7 +1163,8 @@ function compute() {
         for (let k = 0; k < n; k++) { const z = zs[k][i] * obs[k]; if (z > top) { top = z; b = k; } }
         const hit = b < 0 ? none : ts[b][i], turns = hit + over, w = R[i].w;
         const taken = Math.max(0, turns - (b < 0 ? 0 : always[b] + bySpeed[b] * first[i])) * tkHit[i];
-        let v = -Math.log2(turns), lost = b < 0 ? taken : taken + os[b].hp[i] * hit + os[b].koHp[i];
+        // Sets that knock out equally fast are told apart by how hard they hit, at a thousandth of the weight
+        let v = -Math.log2(turns) + (b < 0 ? -3e-3 : ys[b][i]), lost = b < 0 ? taken : taken + os[b].hp[i] * hit + os[b].koHp[i];
         // Keeping a screen up: one attack in 5 is the screen move instead of your best hit. Only done where it pays.
         if (b >= 0) for (const L of scr) {
           const cost = Math.log2(0.8 + 0.2 * Math.min(1, hit / L.t[i])), saved = taken * L.c.scr[i];
@@ -1181,19 +1186,23 @@ function compute() {
   // Picking your moment to set up. Going through a stretch enemy by enemy, at each one you either just attack, or set up
   // and then attack, whichever takes fewer turns over that enemy and the ones still to come. So when an enemy takes two
   // hits, or one after a boost, setting up is free and the boost carries on. a: the set without the boost, b: with it.
+  // Turns are compared in log₂ like the rest of the score, so a few targets you can barely hurt don't outweigh the others.
   const adaptive = (a, P1) => {
     const F = P1.F, E = enemies(F.kind), b = total(P1, {t: new Float64Array(N)});
     const n = P1.parts[0].fx.n, stay = 1 - boostEnd(C.hb, C.chip);
-    let m0 = 0, m1 = 0;
-    for (const i of rows) { m0 += R[i].w * a.t[i] / rowsW; m1 += R[i].w * b.t[i] / rowsW; }
-    // Backwards from the last enemy: turns saved from here on, already boosted (on) or not yet (off), and the chance to set up
+    // now: what setting up against target i gains (or costs) there and then; boosts: what being boosted already gains
+    const now = new Float64Array(N);
+    let l0 = 0, l1 = 0;
+    for (const i of rows) { const w = R[i].w / rowsW, x = Math.log2(a.t[i]); l0 += w * x; l1 += w * Math.log2(b.t[i]); now[i] = x - Math.log2(n + b.t[i]); }
+    const m0 = 2 ** l0, m1 = 2 ** l1, boosts = l0 - l1;
+    // Backwards from the last enemy: gained from here on, already boosted (on) or not yet (off), and the chance to set up
     let on = 0, off = 0;
     const ups = [];
     for (let k = E.length - 1; k >= 0; k--) {
-      const next = k + 1 < E.length ? E[k + 1] / E[k] : 0, r0 = next * stay ** m0, r1 = next * stay ** m1, wait = r0 * off, go = r1 * on - n;
+      const next = k + 1 < E.length ? E[k + 1] / E[k] : 0, wait = next * stay ** m0 * off, go = next * stay ** m1 * on;
       let v = 0, u = 0;
-      for (const i of rows) { const x = a.t[i] - b.t[i] + go; if (x > wait) { v += R[i].w * x; u += R[i].w; } else v += R[i].w * wait; }
-      off = v / rowsW; on = m0 - m1 + r1 * on; ups[k] = u / rowsW;
+      for (const i of rows) { const x = now[i] + go; if (x > wait) { v += R[i].w * x; u += R[i].w; } else v += R[i].w * wait; }
+      off = v / rowsW; on = boosts + go; ups[k] = u / rowsW;
     }
     // Enemies met, and the share of them met boosted
     let left = 1, done = 0, met = 0, boosted = 0, setups = 0;
@@ -1203,25 +1212,68 @@ function compute() {
       const next = k + 1 < E.length ? E[k + 1] / E[k] : 0;
       left *= next * stay ** m0; done *= next * stay ** m1;
     }
-    const saved = Math.min(0.9 * m0, off / met), t0 = (met - boosted) * m0, t1 = boosted * m1, hp = (t0 * a.hp + t1 * b.hp + setups * n / C.hb) / (t0 + t1 + setups * n);
-    return a.dmg + rowsW * (Math.log2(m0 / (m0 - saved)) + Math.log2(lifeWith(hp + C.chip / HIT_HP(), Math.max(a.heal, b.heal))));
+    const t0 = (met - boosted) * m0, t1 = boosted * m1, hp = (t0 * a.hp + t1 * b.hp + setups * n / C.hb) / (t0 + t1 + setups * n);
+    return a.dmg + rowsW * (off / met + Math.log2(lifeWith(hp + C.chip / HIT_HP(), Math.max(a.heal, b.heal))));
   };
-  // A whole set's score: per target, in log₂, averaged over the kinds of fight. In each, the boosting move is only used
-  // if that's better than leaving it, and a weather move is set up again when it ends if that's better still.
+  // The same for a weather move, which runs out: 4 turns after the one it takes, and it can be set up again once it has.
+  // b: the set with its weather always up. The share of attacks in the weather is returned too.
+  const adaptiveWeather = (a, P1) => {
+    const F = P1.F, E = enemies(F.kind), b = total(P1, {t: new Float64Array(N)}), LAST = 4, stay = 1 - boostEnd(C.hb, C.chip);
+    // With r turns of weather left: the turns target i takes, what that gains, and the turns left after it
+    const turns = (i, r) => a.t[i] - (a.t[i] - b.t[i]) * Math.min(1, r / b.t[i]), gain = (i, t) => Math.log2(a.t[i] / t), after = (i, r) => Math.max(0, r - turns(i, r));
+    const at = (V, r) => { const j = Math.min(LAST - 1, r | 0); return V[j] + (V[j + 1] - V[j]) * (r - j); };
+    const add = (V, r, p) => { const j = Math.min(LAST - 1, r | 0); V[j] += p * (1 - r + j); V[j + 1] += p * (r - j); };
+    const zeros = () => new Array(LAST + 1).fill(0), S = zeros(), M = [0, 1, 2, 3, 4].map(zeros);
+    let m0 = 0;
+    for (const i of rows) {
+      const w = R[i].w / rowsW;
+      m0 += w * Math.log2(a.t[i]);
+      for (let r = 1; r <= LAST; r++) { S[r] += w * gain(i, turns(i, r)); add(M[r], after(i, r), w); }
+    }
+    m0 = 2 ** m0;
+    let V = zeros();
+    const plans = [];
+    for (let k = E.length - 1; k >= 0; k--) {
+      const s = (k + 1 < E.length ? E[k + 1] / E[k] : 0) * stay ** m0, next = V.map(x => x * s), T = zeros();
+      let v = 0, up = 0;
+      for (const i of rows) {
+        const w = R[i].w / rowsW, r = after(i, LAST), x = gain(i, 1 + turns(i, LAST)) + at(next, r);
+        if (x > next[0]) { v += w * x; up += w; add(T, r, w); } else v += w * next[0];
+      }
+      plans[k] = {up, T};
+      V = S.map((x, r) => r ? x + M[r].reduce((t, p, q) => t + p * next[q], 0) : v);
+    }
+    // Forwards: enemies met and times set up
+    let D = zeros(), met = 0, setups = 0;
+    D[0] = 1;
+    for (let k = 0; k < E.length; k++) {
+      const s = (k + 1 < E.length ? E[k + 1] / E[k] : 0) * stay ** m0, {up, T} = plans[k], to = zeros();
+      met += D.reduce((x, y) => x + y); setups += D[0] * up;
+      to[0] += D[0] * (1 - up);
+      T.forEach((p, q) => { to[q] += D[0] * p; });
+      for (let r = 1; r <= LAST; r++) { M[r].forEach((p, q) => { to[q] += D[r] * p; }); }
+      D = to.map(x => x * s);
+    }
+    const gained = V[0] / met, all = met * m0 / 2 ** gained, u = Math.min(1, setups * LAST / all);
+    const hp = (all * (a.hp + (b.hp - a.hp) * u) + setups / C.hb) / (all + setups);
+    return {v: a.dmg + rowsW * (gained + Math.log2(lifeWith(hp + C.chip / HIT_HP(), a.heal + (b.heal - a.heal) * u))), u};
+  };
+  // A whole set's score: per target, in log₂, averaged over the kinds of fight. In each, the boosting or weather
+  // move is only used where that's better than leaving it.
   // u: the share of attacks in the set's own weather.
   const evalSet = J => {
     let v = 0, u = 0;
     for (const F of Fs) {
       const P = prep(J, F), tries = [];
-      // Setting up first thing is only worth trying for weather, and for stats that keep you alive longer
-      if (!P.boosts || P.wm || ['d', 'f', 'e'].some(k => P.parts[0].fx.st[k] > 0)) tries.push(P);
-      if (P.wm) tries.push(prep(J, F, true));
+      // Setting up first thing is only worth trying for stats that keep you alive longer
+      if (!P.boosts || ['d', 'f', 'e'].some(k => P.parts[0].fx.st[k] > 0)) tries.push(P);
       let best = -Infinity, bu = 0;
       for (const t of tries) { const x = total(t) / rowsW; if (x > best) { best = x; bu = t.u; } }
       if (P.boosts) {
         const P0 = prep(J.filter(x => !isBoost(all[x])), F), a = total(P0, {t: new Float64Array(N)}), x = a.dmg / rowsW + Math.log2(lifeWith(a.hp + C.chip / HIT_HP(), a.heal));
         if (x > best) { best = x; bu = 0; }
-        if (!P.wm) { const z = adaptive(a, P) / rowsW; if (z > best) { best = z; bu = P.u; } }
+        const z = P.wm ? adaptiveWeather(a, prep(J, F, true)) : {v: adaptive(a, P), u: P.u};
+        if (z.v / rowsW > best) { best = z.v / rowsW; bu = z.u; }
       }
       v += best / Fs.length; u += (P.wm ? bu : P.u) / Fs.length;
     }
@@ -1512,7 +1564,7 @@ function render() {
     const alts = R.singles.filter(x => isBoost(x.c) && x.c.key !== s.c.key).sort((a, b) => b.g - a.g).slice(0, 6);
     det.innerHTML = `<h2>${mvTag(s.c)} adds</h2><p class="note" style="margin:4px 0 0">${esc(moveInfo(s.c))}</p>
       <div class="big"><div><b class="g">${fmt(s.g)}</b>more knockouts</div></div>
-      <p class="note">Counted on ${Math.round(s.u * 100)}% of your attacks (it lasts 4 attacks after the turn it takes, and you get about ${+C.T.toFixed(1)} on average before it's reset; setting it up again counts if that's better): your moves' weather boosts, plus weather abilities and heals. It takes the boosting-move slot. A weather ability does this for free on switch-in.</p>
+      <p class="note">Counted on ${Math.round(s.u * 100)}% of your attacks (it lasts 4 attacks after the turn it takes, and you get about ${+C.T.toFixed(1)} on average before it's reset; used, and used again, only when that takes fewer turns): your moves' weather boosts, plus weather abilities and heals. It takes the boosting-move slot. A weather ability does this for free on switch-in.</p>
       ${alts.length ? `<h3>Other boosting moves</h3><p class="note" style="margin:0">${alts.map(a => `${esc(a.c.name)} ${fmt(a.g)} <span>(${esc(moveInfo(a.c))})</span>`).join('<br>')}</p>` : ''}`;
   }
   else if (s.c.cat === 2) {
