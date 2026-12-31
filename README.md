@@ -45,6 +45,17 @@ git -C ../locales sparse-checkout set en
 python3 scripts/extract.py ../pokerogue ../locales data/pokerogue.json
 ```
 
+## Checking a scoring change
+
+`scripts/scores.js` scores every Pokémon with the page's own code (Node 18+, no
+packages, about a minute). Save the scores before a change, then compare to see
+which sets and move scores it moved:
+
+```sh
+node scripts/scores.js save before.json
+node scripts/scores.js compare before.json
+```
+
 ## Running it
 
 It's a static site: `index.html`, `app.js` and the data file. Serve the folder

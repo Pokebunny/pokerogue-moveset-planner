@@ -145,6 +145,7 @@ for a, b in zip(starts, starts[1:]):
         contact = False
     elif re.search(r'\.makesContact\((true)?\)', chunk):
         contact = True
+    # What each letter means: FLAGS in app.js (a new one needs a name there)
     for flag, pat in (('c', contact), ('b', '.bitingMove()'), ('p', '.punchingMove()'), ('u', '.pulseMove()'),
                       ('s', '.slicingMove()'), ('d', '.soundBased()'), ('B', '.ballBombMove()'), ('w', '.windMove()'),
                       ('r', '.recklessMove()'), ('C', kind == 'ChargingAttackMove'), ('R', 'RechargeAttr'),
