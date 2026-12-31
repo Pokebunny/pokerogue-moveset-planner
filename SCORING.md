@@ -38,9 +38,11 @@ section covers all three.
 
 In PokeRogue your stat changes and the weather last until you switch, faint, or
 reach a trainer battle, mystery encounter or new biome. That stretch is the
-timeline everything that grows or runs out is counted on.
+timeline everything that grows or runs out is counted on. Unless you pick tough
+fights or one Pokémon, sets are scored half on wild stretches and half on
+trainer fights.
 
-| Targets | Enemies in a stretch | Attacks each | Attacks you get, at median bulk |
+| Fight | Enemies in a stretch | Attacks each | Attacks you get, at median bulk |
 |---|---|---|---|
 | Wild | 3.7 on average, from PokeRogue's encounter rules: 79% of stretches have a second, 62% a third, 22% a sixth | 1.5 | about 3.8 |
 | Tough fights | 5.2, the rest of the team | 1.2 | about 4.6 |
@@ -51,6 +53,8 @@ Each turn there's a chance you faint or are forced out, which ends it: 4% plus
 average defense against the median, from half to double. An orb's status damage
 adds to it, and Poison Heal takes 4% off.
 
+- **Setting up is optional.** In each kind of fight, a boosting move is used only
+  if that beats just attacking, so it never scores below an empty slot.
 - **Setting up costs a turn.** It's shared out over the enemies in the stretch,
   so a boost is worth less when you'd knock them out quickly anyway, and more in
   a trainer fight. It's also a turn of taking hits.
@@ -63,7 +67,7 @@ adds to it, and Poison Heal takes 4% off.
 
 Everything that costs or saves HP is counted in one unit: what a median Pokémon
 loses each turn, about a quarter of its HP. What your set loses each turn
-decides how many attacks you get between party heals (every 10 waves, about 15
+decides how many attacks you get between party heals (every 10 waves, about 13
 attacks): each turn, a 4% chance of being forced out and 8% × the HP lost of
 fainting. Halving the damage you take is worth about ×1.25, taking none ×1.6.
 
@@ -84,7 +88,8 @@ fainting. Halving the damage you take is worth about ×1.25, taking none ×1.6.
 
 Statuses and stat drops only matter while the target is still standing. In the
 wild a third of hits are followed by another on the same target, in a trainer
-fight a sixth, and against a boss all but the last.
+fight a sixth, and against a boss all but the last. The default mixes the first
+two.
 
 - **Statuses** do their damage on those turns, and stop some of the target's:
   burn half its physical damage, paralysis 40%, sleep and freeze 80%, confusion
@@ -231,7 +236,7 @@ Pick a Tera type under More options. PokeRogue gives one Tera every 10 waves,
 and it ends at the next trainer battle or new biome, so attacks are scored
 both Terastallized and not, mixed by the share of attacks a Tera covers:
 
-| Targets | Counted as Terastallized on |
+| Fight | Counted as Terastallized on |
 |---|---|
 | Wild | a third of attacks (about one boost window in each 10 waves) |
 | Tough fights | half (below) |

@@ -303,14 +303,16 @@ function ctx() {
   const df = (m ? m.df : 100) * nm('df') * (orb && A.has('Marvel Scale') ? 1.5 : 1), sd = (m ? m.sd : 100) * nm('sd');
   // Bulk against the median, 0.5 to 2: damage taken is divided by it
   const hb = m ? Math.max(0.5, Math.min(2, bulk100(m.hp, df, sd) / MED_HB)) : 1;
-  const chip = orbChip(orb, A), sp = (m ? m.sp : MED_SP) * nm('sp'), TL = timeline(hb, chip), T = TL.T;
+  const chip = orbChip(orb, A), sp = (m ? m.sp : MED_SP) * nm('sp'), TLs = fights().map(k => timeline(k, hb, chip)), mean = g => TLs.reduce((t, x) => t + g(x), 0) / TLs.length;
+  // TL: averaged over the kinds of fight
+  const TL = {T: mean(x => x.T), before: mean(x => x.before), share: d => mean(x => x.share(d))}, T = TL.T;
   // How much more often a Speed stage change has you moving first, averaged over the targets
   const R = rowsFor(), W = R.reduce((t, r) => t + r.w, 0), memo = {};
   const firstGain = st => memo[st] ??= R.reduce((t, r) => t + r.w * (pFirst(sp * stageMult(st), r.m.sp ?? MED_SP) - pFirst(sp, r.m.sp ?? MED_SP)), 0) / W;
   // Weather from the ability or passive; Protosynthesis raises the highest stat in sun
   const wxAb = [...A].find(a => WEATHER_AB[a]) || '', nat = {at, df, sa, sd, sp};
   const proto = Object.keys(nat).reduce((a, b) => nat[b] > nat[a] ? b : a);
-  const abSt = abilityStages(m, A, proto, TL, R, W, Math.max(at, sa));
+  const abSt = abilityStages(m, A, proto, TL, hitsPer(), R, W, Math.max(at, sa));
   // Terrain from the ability or passive, set the same way as weather. fld: the field your abilities give, as a
   // 'weather|terrain' key, on the share fldU of attacks (Mega Sol's sun is always on, alone).
   const trAb = [...A].find(a => TERRAIN_AB[a]) || '', wx = wxAb ? WEATHER_AB[wxAb] : '', tr = trAb ? TERRAIN_AB[trAb] : '';
@@ -318,7 +320,9 @@ function ctx() {
   // phi: share of a target's HP a hit of power index 1 takes; lam: what one unit of HP lost a turn costs (ln)
   const top = Math.max(at, sa), phi = top / (MED_TOP * 1.1) / (SET_HIT * hitsPer()), r0 = 1 / hb + chip / HIT_HP;
   const lam = Math.log(lifeTurns(Math.max(0, r0 - 0.25)) / lifeTurns(Math.max(0, r0 - 0.25) + 0.5)) / 0.5;
-  return {m, A, abSt, at, sa, sp, T, TL, phi, lam, w: T / (T + 1), firstGain, df, nature, natDef, top: Math.max(at, sa), mold: [...A].some(a => MOLD.has(a)),
+  // What differs by kind of fight
+  const byFight = TLs.map((x, i) => { const u = wxAb === 'Mega Sol' ? 1 : x.share(5); return {TL: x, T: x.T, fldU: tr ? x.share(5) : u, abSt: abilityStages(m, A, proto, x, HITS[fights()[i]], R, W, top)}; });
+  return {byFight, m, A, abSt, at, sa, sp, T, TL, phi, lam, w: T / (T + 1), firstGain, df, nature, natDef, top: Math.max(at, sa), mold: [...A].some(a => MOLD.has(a)),
     types: m ? m.t : [], hb, orb, chip, tera: ORDER.includes(S.tera) ? S.tera : '', wx, wxAb, wxU, proto,
     tr, trAb, fld: wx + (tr ? '|' + tr : ''), fldU: tr ? TL.share(5) : wxU,
     gnd: !(m && m.t.includes('Flying')) && !A.has('Levitate')};
@@ -334,9 +338,9 @@ function ctx() {
 // Pokémon's with a +10% nature, to the power KO_EXP (a KO turns on passing a threshold, so it moves faster than
 // damage), up to 0.95 an attack.
 const KO_EXP = 2;
-function abilityStages(m, A, proto, TL, R, W, top) {
+function abilityStages(m, A, proto, TL, hits, R, W, top) {
   const st = {a: 0, s: 0, d: 0, f: 0, e: 0}, half = TL.before;
-  const ko = S.pool === 'one' ? 0 : Math.min(0.95, 1 / hitsPer() * (m ? (top / (MED_TOP * 1.1)) ** KO_EXP : 1));
+  const ko = S.pool === 'one' ? 0 : Math.min(0.95, 1 / hits * (m ? (top / (MED_TOP * 1.1)) ** KO_EXP : 1));
   const PROTO = {at: 'a', sa: 's', df: 'd', sd: 'f', sp: 'e'};
   for (const a of A) {
     let k = KO_AB[a];
@@ -422,7 +426,7 @@ function powerMult(mv, type, before, C) {
   if (A.has('Beads of Ruin') && mv.cat === 1 && !body) pm *= 4 / 3;
   if (mv.is.maybeDoubles) pm *= 1.3;
   // Knock Off: most targets hold an item, and trainer teams nearly always do
-  if (mv.is.knockOff) pm *= trainerLike() ? 1.5 : 1.4;
+  if (mv.is.knockOff) pm *= avgFights(k => k === 'wild' ? 1.4 : 1.5);
   // Psyshock-style moves hit Defense: across a pool that only diversifies your hits a little; against
   // one target its real defenses are used instead (defFactor).
   if (body && S.pool !== 'one') pm *= 1.05;
@@ -831,7 +835,12 @@ function movePool(C) {
 // battle, mystery encounter or biome, or you fainting or being forced out. Boosts, weather, Moxie, Torch Song and Rage
 // Fist all grow or run out along it.
 // Attacks each enemy takes: about 1.5 in the wild and 1.2 in a trainer fight; one per health bar of a single boss.
-const hitsPer = () => S.pool === 'one' ? 1 : S.pool === 'tough' ? 1.2 : 1.5;
+const HITS = {wild: 1.5, tough: 1.2, one: 1};
+// The kinds of fight a set is judged on: half wild stretches and half trainer fights, unless you've picked tougher
+// targets. Each decides on its own whether setting up is worth it.
+const fights = () => S.pool === 'tough' || S.pool === 'one' ? [S.pool] : ['wild', 'tough'];
+const avgFights = g => fights().reduce((t, k) => t + g(k), 0) / fights().length;
+const hitsPer = () => avgFights(k => HITS[k]);
 // The power index (across a typical set) that makes that true for a median attacker
 const SET_HIT = 1.7;
 // The chance a stretch has a 1st, 2nd, 3rd… enemy. Wild: worked out by the extractor from the encounter rules. Tough
@@ -839,19 +848,19 @@ const SET_HIT = 1.7;
 // admins and bosses and the Elite Four and Champion 6. One target: a boss's health bars, 3 at level 100, 4 with a base
 // stat total of 670+.
 const bst = m => m.hp + m.at + m.df + m.sa + m.sd + m.sp;
-function enemies() {
-  if (S.pool === 'tough') return [1, 1, 1, 1, 1, 0.2];
-  if (S.pool === 'one') { const t = byName.get(key(S.target)) || byName.get(key(DEF.target)); return bst(t) >= 670 ? [1, 1, 1, 1] : [1, 1, 1]; }
+function enemies(kind) {
+  if (kind === 'tough') return [1, 1, 1, 1, 1, 0.2];
+  if (kind === 'one') { const t = byName.get(key(S.target)) || byName.get(key(DEF.target)); return bst(t) >= 670 ? [1, 1, 1, 1] : [1, 1, 1]; }
   return D.wildWaves || [1, 0.8, 0.62, 0.48, 0.37, 0.27, 0.19, 0.12, 0.06];
 }
-const boostWindow = () => enemies().reduce((a, b) => a + b) * hitsPer();
+const boostWindow = () => avgFights(k => enemies(k).reduce((a, b) => a + b) * HITS[k]);
 // Each turn there's a chance you faint or are forced out: 4% plus 8% divided by your bulk (12% at median bulk; 8% to
 // 20%). Status damage from an orb adds to the fainting part as in the HP system; Poison Heal takes off 4%.
 const boostEnd = (hb, chip = 0) => 0.04 + Math.max(0, 0.08 / hb + 0.08 * chip / HIT_HP);
 // T: attacks you get on average. before: how many came before one, on average. share(d): the share made in the first d
 // turns. recasts(d): how many more times something lasting d turns has to be set up.
-function timeline(hb, chip) {
-  const E = enemies(), h = hitsPer(), p = boostEnd(hb, chip), q = [];
+function timeline(kind, hb, chip) {
+  const E = enemies(kind), h = HITS[kind], p = boostEnd(hb, chip), q = [];
   for (let t = 0; t < E.length * h; t++) {
     // the average chance over attack t + 1 that there's still an enemy (attacks don't line up with enemies)
     let e = 0;
@@ -861,7 +870,7 @@ function timeline(hb, chip) {
   const T = q.reduce((a, b) => a + b), share = d => q.reduce((a, x, t) => a + x * Math.max(0, Math.min(1, d - t)), 0) / T;
   return {T, share, before: q.reduce((a, x, t) => a + x * t, 0) / T, recasts: d => q.reduce((a, x, t) => a + (t && t % d === 0 ? x : 0), 0)};
 }
-const boostWhy = () => S.pool === 'tough' ? 'the rest of the trainer\'s team' : S.pool === 'one' ? 'one attack per health bar' : 'the wild battles before the next trainer battle, mystery encounter or new biome';
+const boostWhy = () => S.pool === 'tough' ? 'the rest of the trainer\'s team' : S.pool === 'one' ? 'one attack per health bar' : 'a wild stretch, before the next trainer battle, mystery encounter or new biome, or the rest of a trainer\'s team,';
 // Share of attacks made Terastallized. PokeRogue allows one Tera every 10 waves, lasting until the next trainer
 // battle or biome: against wild targets, about one boost window in each 10 waves, a third of attacks. Against
 // one Pokémon you'd save it for that fight. Tough fights: Classic gives the Tera Orb for the wave-95 rival, and
@@ -869,10 +878,9 @@ const boostWhy = () => S.pool === 'tough' ? 'the rest of the trainer\'s team' : 
 // leaders get one each, the admin and boss at 114 and 115 share one (with the wave-120 gym when gyms fall on
 // X0), as do 164 and 165 and the five Elite Four and Champion fights: 7 to 8 Teras over 14 fights, about half.
 // A picked Tera type and Tera Blast's suggested types both count this way.
-const teraShare = () => S.pool === 'one' ? 1 : S.pool === 'tough' ? 0.5 : 1 / 3;
-const teraShareLabel = () => ({1: 'every attack', 0.5: 'half of attacks'})[teraShare()] || 'a third of attacks';
+const teraShare = () => avgFights(k => ({wild: 1 / 3, tough: 0.5, one: 1})[k]);
+const teraShareLabel = () => ({1: 'every attack', 0.5: 'half of attacks'})[teraShare()] || `${Math.round(teraShare() * 100)}% of attacks`;
 // One target, or a trainer's team: hazards stay up for most of it, and items are nearly certain
-const trainerLike = () => S.pool === 'tough' || S.pool === 'one';
 const catOK = m => m.cat === 2 || S.cat === 'auto' || (S.cat === 'phys' ? m.cat === 0 : m.cat === 1);
 
 // Entry hazards. In PokeRogue they stay up on the enemy side across wild battles until a trainer
@@ -884,7 +892,7 @@ const catOK = m => m.cat === 2 || S.cat === 'auto' || (S.cat === 'phys' ? m.cat 
 // counted as meeting 1.6 and 2. Stealth Rock has one layer.
 const SPIKES_CHIP = [0, 1 / 8, 1 / 6, 1 / 4];
 const spikesChip = L => { const i = Math.min(2, Math.floor(L)); return SPIKES_CHIP[i] + (SPIKES_CHIP[i + 1] - SPIKES_CHIP[i]) * (L - i); };
-const spikesLayers = () => trainerLike() ? 2 : 1.6;
+const spikesLayers = () => avgFights(k => k === 'wild' ? 1.6 : 2);
 function hazardOf(mv, C) {
   if (S.draw !== 'on' || (C.A.has('Sheer Force') && mv.mch > 0)) return '';
   return mv.is.stealthRock ? 'S' : mv.is.spikes ? 'T' : '';
@@ -893,7 +901,7 @@ function hazardTable(R) {
   // Uptime: the share of targets that come in after the hazard is up, if you set it on the first. A trainer's team
   // of 5.2: 0.8. Wild: (N − 1) / N over the wild stretch before the next reset (N: the same 4.4 a boost gets, from
   // a random point in it, so the whole stretch is longer and this errs low): 0.77.
-  const N = D.boostWild || 4.4, u = trainerLike() ? 0.8 : (N - 1) / N, sp = spikesChip(spikesLayers());
+  const N = D.boostWild || 4.4, u = avgFights(k => k === 'wild' ? (N - 1) / N : 0.8), sp = spikesChip(spikesLayers());
   const chip = (r, h) => {
     if (r.abs.includes('Magic Guard')) return 0;
     if (h === 'S') return Math.min(0.5, 0.125 * r.m.t.reduce((p, d) => p * CH[d].Rock, 1));
@@ -992,7 +1000,9 @@ function compute() {
     const scale = a => a && Object.fromEntries(Object.entries(a).map(([w, o]) => [w, {...o, y: o.y.map((y, i) => y * up[i])}]));
     return {...c, a: scale(c.a), plain: scale(c.plain)};
   };
-  const prep = (J, recast) => {
+  // F: C with one kind of fight's timeline
+  const Fs = C.byFight.map(x => ({...C, ...x}));
+  const prep = (J, F, recast) => {
     const sup = J.filter(j => !ci[j]).map(j => all[j]), atk = J.filter(j => ci[j]).map(j => ci[j]);
     // Hex and the like: another attack in the set may already have given the target the status
     if (S.draw === 'on') atk.forEach((c, x) => { if (c.rule) atk[x] = withStatuses(c, atk); });
@@ -1001,15 +1011,15 @@ function compute() {
     // uA: share in your abilities' field; uM: in your weather move's. With a terrain ability as well, the move's
     // weather is counted inside the terrain's window. Healing uses up about one of the 4 turns. recast: set it up
     // again each time it runs out.
-    const uA = C.fld ? C.fldU : 0, uM = !wm ? 0 : recast ? 1 : C.TL.share(heals.length ? 3.2 : 4);
+    const uA = C.fld ? F.fldU : 0, uM = !wm ? 0 : recast ? 1 : F.TL.share(heals.length ? 3.2 : 4);
     const segs = !wm ? [['', 1 - uA], [C.fld, uA]] : !C.tr ? [['', 1 - uM], [wm, uM]]
       : [['', 1 - Math.max(uA, uM)], [C.fld, Math.max(0, uA - uM)], [wm + '|' + C.tr, uM]];
-    let parts = segs.filter(([, p]) => p > 1e-9).map(([w, p]) => ({w, p, fx: setupFx(boosts, C, w)}));
-    if (recast) for (const q of parts) q.fx.n += C.TL.recasts(heals.length ? 3 : 4);
+    let parts = segs.filter(([, p]) => p > 1e-9).map(([w, p]) => ({w, p, fx: setupFx(boosts, F, w)}));
+    if (recast) for (const q of parts) q.fx.n += F.TL.recasts(heals.length ? 3 : 4);
     // Tera Blast in a Tera type counts as Terastallized on the Tera share of attacks only
     if (teraOn || atk.some(c => c.variant)) { const t = teraShare(); parts = parts.flatMap(q => [{...q, p: q.p * t}, {...q, p: q.p * (1 - t), off: true}]).filter(q => q.p > 0); }
     const H = [...new Set(J.map(j => all[j].hz).filter(Boolean))];
-    const P = {atk, heals, parts, H, ups: atk.filter(c => c.ub), u: wm ? uM : uA, wm};
+    const P = {F, atk, heals, parts, H, boosts: boosts.length, ups: atk.filter(c => c.ub), u: wm ? uM : uA, wm};
     return P.ups.length ? buildUp(P) : P;
   };
   // The targets being scored: all of them, or a sample while searching
@@ -1042,7 +1052,7 @@ function compute() {
       for (const q of P.parts) { stageMults(q.fx); for (const i of rows) { bestHit(i, q, t); if (used >= 0) u[used] += q.p * R[i].w / rowsW; } }
       const up = k => u.reduce((s, x, b) => s + x * P.ups[b].ub[k], 0);
       t.parts = P.parts.map(q => {
-        const m = C.TL.before, st = {...q.fx.st};
+        const m = P.F.TL.before, st = {...q.fx.st};
         let pos = q.fx.pos;
         for (const k of ['a', 's']) { const v = Math.min(6, st[k] + up(k) * m); pos += Math.max(0, v) - Math.max(0, st[k]); st[k] = v; }
         return {...q, fx: {...q.fx, st, pos}};
@@ -1059,7 +1069,7 @@ function compute() {
   const total = P => {
     let dmg = 0, hp = 0, heal = 0;
     for (const q of P.parts) {
-      const fx = q.fx, tk = takenBy(fx), over = fx.n * C.phi * hitsPer() / C.T, w0 = q.w;
+      const fx = q.fx, tk = takenBy(fx), over = fx.n * C.phi * hitsPer() / P.F.T, w0 = q.w;
       stageMults(fx);
       let d = 0, l = 0;
       for (const i of rows) {
@@ -1074,19 +1084,34 @@ function compute() {
       }
       dmg += q.p * d;
       // A setup turn is a whole turn of taking hits
-      hp += q.p * ((l / rowsW * C.T + fx.n * takenAt(0, C)) / (C.T + fx.n) + fx.hp);
+      hp += q.p * ((l / rowsW * P.F.T + fx.n * takenAt(0, C)) / (P.F.T + fx.n) + fx.hp);
       let b = 0;
       for (const x of P.heals) b = Math.max(b, x[w0]);
       heal += q.p * b;
     }
     return dmg + rowsW * Math.log2(lifeWith(hp + C.chip / HIT_HP, heal));
   };
-  // A whole set's score: per target, in log₂. With a weather move, setting it up again when it ends is tried too.
+  // A whole set's score: per target, in log₂, averaged over the kinds of fight. In each, the boosting move is only used
+  // if that's better than leaving it, and a weather move is set up again when it ends if that's better still.
+  // u: the share of attacks in the set's own weather.
+  // With no boosts, stat-raising attacks or field, every kind of fight comes out the same, so one is enough.
+  const flat = !C.fld && Fs.every(F => Object.values(F.abSt).every(x => !x));
   const evalSet = J => {
-    const P = prep(J), v = total(P) / rowsW;
-    if (!P.wm) return {v, u: P.u};
-    const P2 = prep(J, true), v2 = total(P2) / rowsW;
-    return v2 > v ? {v: v2, u: P2.u} : {v, u: P.u};
+    let v = 0, u = 0, plain = null;
+    for (const F of Fs) {
+      const P = prep(J, F), tries = [P], same = flat && !P.ups.length;
+      if (same && !P.boosts) return {v: total(P) / rowsW, u: P.u};
+      if (P.wm) tries.push(prep(J, F, true));
+      let best = -Infinity, bu = 0;
+      for (const t of tries) { const x = total(t) / rowsW; if (x > best) { best = x; bu = t.u; } }
+      if (P.boosts) {
+        const x = same && plain != null ? plain : total(prep(J.filter(x => !isBoost(all[x])), F)) / rowsW;
+        plain = x;
+        if (x > best) { best = x; bu = 0; }
+      }
+      v += best / Fs.length; u += (P.wm ? bu : P.u) / Fs.length;
+    }
+    return {v, u};
   };
   const setVal = J => evalSet(J).v;
 
@@ -1381,7 +1406,7 @@ function render() {
     const alts = R.singles.filter(x => isBoost(x.c) && x.c.key !== s.c.key).sort((a, b) => b.g - a.g).slice(0, 6);
     det.innerHTML = `<h2>${mvTag(s.c)} adds</h2><p class="note" style="margin:4px 0 0">${esc(moveInfo(s.c))}</p>
       <div class="big"><div><b class="g">${fmt(s.g)}</b>average damage</div></div>
-      <p class="note">Counted as lasting about ${+C.T.toFixed(1)} more attacks (${boostWhy()} come to about ${+boostWindow().toFixed(1)}, cut short by a ${Math.round(boostEnd(C.hb, C.chip) * 100)}% chance each attack that you faint or are forced out first), after the turn it takes${boosts.length ? ': ' + esc(boosts.join(', ')) : ''}${fx.st.e ? ', plus moving first more often' : ''}${fx.st.d || fx.st.f ? `, plus taking less damage` : ''}. A boost helps every hit, so it beats a coverage move when there's little coverage left to gain. Targets with Unaware ignore it.</p>
+      <p class="note">Counted as lasting about ${+C.T.toFixed(1)} more attacks (${boostWhy()} come to about ${+boostWindow().toFixed(1)}, cut short by a ${Math.round(boostEnd(C.hb, C.chip) * 100)}% chance each attack that you faint or are forced out first), after the turn it takes. Only used in the kinds of fight where it helps${boosts.length ? ': ' + esc(boosts.join(', ')) : ''}${fx.st.e ? ', plus moving first more often' : ''}${fx.st.d || fx.st.f ? `, plus taking less damage` : ''}. A boost helps every hit, so it beats a coverage move when there's little coverage left to gain. Targets with Unaware ignore it.</p>
       ${alts.length ? `<h3>Other boosting moves</h3><p class="note" style="margin:0">${alts.map(a => `${esc(a.c.name)} ${fmt(a.g)} <span>(${esc(moveInfo(a.c))})</span>`).join('<br>')}</p>` : ''}`;
   }
   else {
@@ -1389,7 +1414,7 @@ function render() {
     const fixes = groups(R, i => R.bm[i] < 1 && d.b[i] >= 1), ses = groups(R, i => R.bm[i] >= 1 && R.bm[i] < 2 && d.b[i] >= 2);
     const alts = R.singles.filter(x => x.c.cat !== 2 && x.c.type === s.c.type && x.c.key !== s.c.key).sort((a, b) => b.g - a.g).slice(0, 6);
     det.innerHTML = `<h2>${mvTag(s.c)} adds</h2><p class="note" style="margin:4px 0 0">${esc(moveInfo(s.c))}</p>
-      ${s.c.hz ? `<p class="note">Includes the ${s.c.hz === 'S' ? 'Stealth Rock' : 'Spikes'} chip on targets that come in after it, which helps all your moves: counted as up ${S.pool === 'one' ? 'most of the time' : trainerLike() ? 'for most of a trainer\'s team' : 'for about three-quarters of wild targets'}.</p>` : ''}
+      ${s.c.hz ? `<p class="note">Includes the ${s.c.hz === 'S' ? 'Stealth Rock' : 'Spikes'} chip on targets that come in after it, which helps all your moves: counted as up ${S.pool === 'one' ? 'most of the time' : S.pool === 'tough' ? 'for most of a trainer\'s team' : 'for about three-quarters of targets'}.</p>` : ''}
       <div class="big"><div><b class="g">${fmt(s.g)}</b>average damage</div><div><b>${n(s.fix)}</b>walls broken</div><div><b>${n(s.se)}</b>new super-effective</div></div>
       <h3>Walls it breaks</h3>${grpHtml(fixes, 6)}<h3>Neutral targets it now hits super effectively</h3>${grpHtml(ses, 6)}
       ${alts.length ? `<h3>Other ${esc(s.c.type)} moves</h3><p class="note" style="margin:0">${alts.map(a => `${esc(a.c.name)} ${fmt(a.g)} <span>(${esc(moveInfo(a.c))})</span>`).join('<br>')}</p>` : ''}`;
