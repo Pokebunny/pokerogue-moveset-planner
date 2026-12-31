@@ -64,8 +64,8 @@ const TERRAIN_MOVE = {'Rising Voltage': 'double power on grounded targets in Ele
 const GRASSY_HALF = new Set(['Earthquake', 'Bulldoze', 'Magnitude']);
 const wBase = w => (w || '').split('|')[0].replace('!', ''), terrOf = w => (w || '').split('|')[1] || '';
 // Healing moves: valued as a multiplier of 1 + HEAL_C × heal on every hit (healOf; Recover on a median-bulk
-// Pokémon: ×1.1). Started low on purpose: raise it if healing never makes a set.
-const HEAL_C = 0.2;
+// Pokémon: ×1.075). Low on purpose: at 0.2, healing took too many slots from attacks.
+const HEAL_C = 0.15;
 const isHeal = m => m.cat === 2 && !!m.heal, isBoost = m => m.cat === 2 && !m.heal;
 // Status orbs: a Flame Orb burns you (1/16 max HP a turn), a Toxic Orb badly poisons you (1/16, 2/16… a turn,
 // starting over each battle). Auto holds one when your ability or passive gains from the status: Toxic for
@@ -203,8 +203,12 @@ const atkV = s => s <= 1 ? stageMult(s) ** 0.75 : 1.5 ** 0.75 * (stageMult(s) / 
 //  - Defense and Sp. Def: defV
 // Your own stages last about C.T more attacks (they carry across wild battles), so an attack's change
 // counts on the share T/(T+1) of your hits; a change to the target lasts that fight only, about half.
+// An attack that raises your Attack or Sp. Atk (Torch Song, or Superpower with Contrary) builds up over a set
+// instead (see prep): ub is the stages a use gives, and ob the bonus on its own hits, which there only decides
+// when it's worth using over your best hit.
 function statEffects(mv, C) {
-  let x = 1, xt = 1, xd = 1, drop = 0;
+  let x = 1, xt = 1, xd = 1, drop = 0, ob = 1;
+  const ub = {a: 0, s: 0};
   const notes = [];
   const atkStat = mv.fl.includes('D') ? 'd' : mv.fl.includes('X') ? (C.at > C.sa ? 'a' : 's') : mv.cat === 0 ? 'a' : 's';
   const defStat = mv.cat === 0 ? 'd' : 'f';
@@ -219,7 +223,8 @@ function statEffects(mv, C) {
     notes.push(`${c < 1 ? Math.round(c * 100) + '% ' : ''}${st > 0 ? '+' : '−'}${Math.abs(st)} ${self ? '' : 'target '}${[...stats].map(k => STAT_NAME[k]).join('/')}`);
     if (mv.cat === 2) continue;
     for (const k of stats) {
-      if (self && k === atkStat) x *= 1 + c * C.w * (atkV(st) - 1);
+      if (self && st > 0 && (k === 'a' || k === 's')) ub[k] += c * st;
+      if (self && k === atkStat) { const y = 1 + c * C.w * (atkV(st) - 1); x *= y; if (st > 0) ob *= y; }
       else if (self && k === 'e') x *= 1 + c * C.w * (C.spv(st) - 1);
       else if (self && (k === 'd' || k === 'f')) x *= 1 + c * C.w * (defV(st) - 1);
       else if (!self && k === defStat) { const y = 1 + 0.5 * c * (atkV(-st) - 1); xt *= y; if (k === 'd') xd *= y; }
@@ -228,7 +233,7 @@ function statEffects(mv, C) {
     if (!self && st < 0) drop = Math.max(drop, c);
   }
   // xt: the part from the target's stats, which some abilities block (xd: Defense alone); drop: chance of any drop
-  return {x: x * xt, xt, xd, drop, notes};
+  return {x: x * xt, xt, xd, drop, notes, ob, ub: ub.a || ub.s ? ub : null};
 }
 
 // A set's boosting moves, combined: stages add up, each costs a turn (T attacks then get the boost
@@ -272,6 +277,7 @@ function sideEffects(mv, C) {
   const A = C.A, se = statEffects(mv, C);
   const hz = mv.fl.includes('S') ? 'Stealth Rock' : mv.fl.includes('T') ? 'Spikes' : '';
   if (hz) se.notes.unshift(A.has('Sheer Force') && mv.mch > 0 ? `no ${hz} (Sheer Force)` : `sets ${hz}`);
+  if (screenOf(mv)) se.notes.unshift(`sets ${mv.fl.includes('t') ? 'Reflect' : 'Light Screen'}`);
   // Turn costs, counted whatever the side-effects setting: charging, recharging and Burn Up /
   // Double Shock (one use, then the type is gone) halve a move; every-other-turn moves lose a quarter;
   // Future Sight's delay wastes it on targets that fall first.
@@ -289,7 +295,7 @@ function sideEffects(mv, C) {
   if (mv.fl.includes('K') && !A.has('Magic Guard')) x *= 0.85;
   // Glaive Rush: you take double damage until your next turn, worse the frailer you are
   if (mv.fl.includes('k')) x *= 1 - 0.15 * C.frail;
-  return {x: x * se.x, notes: se.notes, xt: se.xt, xd: se.xd, drop: se.drop};
+  return {x: x * se.x, notes: se.notes, xt: se.xt, xd: se.xd, drop: se.drop, ob: se.ob, ub: se.ub};
 }
 
 function ctx() {
@@ -448,7 +454,7 @@ function eff(mv, C) {
   // on top of expected hits, the chance the first hit lands counts again at power 0.5 (70% -> 0.59 overall).
   const sl = C.A.has('Skill Link'), hf = hitFactor(mv, acc / 100, sl) * Math.min(1, acc / 100) ** 0.5;
   // ng: gain against a target with No Guard, which makes every move hit it too
-  return {...mv, raw: mv.raw || mv, type, mvType, stab, pacc: acc, pc, crit, pri, pw, st, fx: se.notes, hf, xt: se.xt, xd: se.xd, drop: se.drop, ng: hf > 0 ? hitFactor(mv, 1, sl) / hf : 1,
+  return {...mv, raw: mv.raw || mv, type, mvType, stab, pacc: acc, pc, crit, pri, pw, st, fx: se.notes, ob: se.ob || 1, ub: se.ub || null, hf, xt: se.xt, xd: se.xd, drop: se.drop, ng: hf > 0 ? hitFactor(mv, 1, sl) / hf : 1,
     k: mv.power / 80 * pm * crit * hf * stat * se.x};
 }
 
@@ -513,6 +519,10 @@ function inTerrain(e, C, tr) {
 // (level 100 stats, average IVs) relative to your HP, plus 0.1 for the −1 Attack on a physical attacker;
 // Liquid Ooze turns it into damage. Wish lands a turn late; Rest's sleep costs two turns.
 const healVal = h => { const x = Math.min(h, 2 / 3); return 0.5 * x / (1 - x); };
+// How much of a healing move's job a draining attack does against one target: all of it at 50% drained or more
+// (knocking out a target of your own size gives back about what Recover does, without spending a turn), none
+// against Liquid Ooze. Scaled in valAt by how close the draining hit comes to your best one.
+const drainCover = (m, r, C) => S.draw === 'on' && m.drain && (C.mold || !r.abs.includes('Liquid Ooze')) ? Math.min(1, m.drain / 0.5) : 0;
 function healOf(m, C, w, r) {
   const h = m.heal, b = wBase(w);
   let v = typeof h === 'number' ? h : h === 'sun' ? (b === 'sun' ? 2 / 3 : b ? 0.25 : 0.5) : h === 'sand' ? (b === 'sand' ? 2 / 3 : 0.5)
@@ -811,6 +821,24 @@ function hazardTable(R) {
   return {S: t('S'), T: t('T')};
 }
 
+// Screens set by an attack (Baddy Bad: Reflect, Glitzy Glow: Light Screen), from PokeRogue's rules: 5 turns
+// counting the one it's used on, and using it again while it's up doesn't refresh it, so keeping it up takes one
+// attack in 5 and covers 5 enemy turns if you move first, 4 if not. It carries across wild battles and resets when
+// boosts do. It halves physical (Reflect) or special (Light Screen) damage, ×⅔ in double battles (about 1 in 8);
+// crits (1 in 24, ×1.5) and Infiltrator go through it.
+const SCREEN_CUT = (() => { const c = 1 / 24, s = 7 / 8 / 2 + 1 / 8 * 2 / 3; return ((1 - c) * s + 1.5 * c) / (1 - c + 1.5 * c); })();
+const screenOf = m => S.draw !== 'on' || m.cat === 2 ? '' : m.fl.includes('t') ? 'd' : m.fl.includes('l') ? 'f' : '';
+// Share of a target's hits that are physical, from its attacking stats (half without stats)
+const physShare = m => m.at ? 1 / (1 + (m.sa / m.at) ** 3) : 0.5;
+// What a screen adds against one target (log₂): damage taken is priced like Defense, whose 0.25 power is for a stat
+// that meets half the hits, so 0.5 × the share of the target's hits it cuts, on the share of turns it's up
+function screenGain(m, r, C) {
+  const k = screenOf(m);
+  if (!k || r.abs.includes('Infiltrator')) return 0;
+  const p = physShare(r.m), up = (4 + pFirst(C.sp, r.m.sp ?? MED_SP)) / 5 * m.pacc / 100;
+  return up * 0.5 * (k === 'd' ? p : 1 - p) * -Math.log2(SCREEN_CUT);
+}
+
 function baseMoves(C, pool, val) {
   const byKey = new Map(pool.map(m => [m.key, m]));
   const pinned = S.pin.map(k => byKey.get(k)).filter(Boolean).map(m => eff(m, C));
@@ -833,8 +861,10 @@ function compute() {
   const pool = movePool(C), HZ = hazardTable(R);
   const hzMean = {};
   for (const h of ['S', 'T']) hzMean[h] = 2 ** (R.reduce((s, r, i) => s + r.w * Math.log2(HZ[h][i]), 0) / W);
-  // Best STAB of each type: the one with the best average log hit on its own, hazards included
-  const val = e => R.reduce((s, r) => s + r.w * f(mult(e, r, C) * e.k * extra(e, r, C)), 0) / W + Math.log2(hzMean[hazardOf(e, C)] || 1);
+  // Best STAB of each type: the one with the best average log hit on its own, hazards and screens included
+  // (an attack that raises its own stat builds up with every use)
+  const solo = e => { const k = e.cat === 0 ? 'a' : 's', a = C.abSt[k]; return e.ub ? atkV(Math.min(6, a + e.ub[k] * C.T / 2)) / atkV(a) / e.ob : 1; };
+  const val = e => R.reduce((s, r) => { const x = mult(e, r, C) * e.k * solo(e) * extra(e, r, C); return s + r.w * (f(x) + (x > 0 ? screenGain(e, r, C) : 0)); }, 0) / W + Math.log2(hzMean[hazardOf(e, C)] || 1);
   const base = baseMoves(C, pool, val), baseKeys = new Set(base.map(m => m.key));
   // A weather ability makes weather moves pointless (or, against harsh sun / heavy rain, failing)
   // Not Terastallized: Tera Blast is tried in each Tera type it would add coverage in (keys like m123:Fire), so
@@ -858,15 +888,23 @@ function compute() {
   const WS = [...new Set(['', C.fld, ...[...baseBoost, ...cands].map(m => m.weather ? m.weather + (C.tr ? '|' + C.tr : '') : '')])];
   // With a Tera type picked, attacks are worked out both Terastallized and not (C0), and mixed by teraShare()
   const teraOn = !!C.tera, C0 = {...C, tera: ''}, offOf = m => teraOn ? eff(m.raw, C0) : m;
-  const baseHits = (list, walls) => {
+  const baseHits = (list, walls, cover) => {
     const out = {};
     for (const w of WS) {
       const h = out[w] = [0, 1, 2, 3, 4, 5].map(() => new Float64Array(N));
-      R.forEach((r, i) => { for (const m0 of list) { const m = inWeather(m0, C, w), x = mult(m, r, C), y = x * m.k * extra(m, r, C), hh = h[skOf(m)]; if (walls && !w && x > bm[i]) bm[i] = x; if (y > hh[i]) hh[i] = y; } });
+      R.forEach((r, i) => { for (const m0 of list) { const m = inWeather(m0, C, w), x = mult(m, r, C), y = x * m.k * extra(m, r, C) * (cover ? drainCover(m, r, C) : 1), hh = h[skOf(m)]; if (walls && !w && x > bm[i]) bm[i] = x; if (y > hh[i]) hh[i] = y; } });
     }
     return out;
   };
-  const bh = baseHits(baseAtk, true), bhOff = teraOn ? baseHits(baseAtk.map(offOf), false) : bh;
+  // Attacks that raise your Attack or Sp. Atk are kept apart: how often they're used sets the stages (prep)
+  const baseFlat = baseAtk.filter(m => !m.ub), bh = baseHits(baseFlat, true), bhOff = teraOn ? baseHits(baseFlat.map(offOf), false) : bh;
+  const baseUp = baseAtk.filter(m => m.ub).map(m => { const pick = o => Object.fromEntries(WS.map(w => [w, o[w][skOf(m)]])), a = pick(baseHits([m], true));
+    return {a, plain: teraOn ? pick(baseHits([offOf(m)], false)) : null, sk: skOf(m), ob: m.ob, ub: m.ub}; });
+  // The same for draining attacks alone, scaled by how much healing they cover
+  const baseDrain = baseAtk.filter(m => m.drain), bd = baseHits(baseDrain, false, true), bdOff = teraOn ? baseHits(baseDrain.map(offOf), false, true) : bd;
+  // Attacks that set a screen, on their own: what the screen is worth, and what the attack does when it isn't your best
+  const scrArr = m => Float64Array.from(R, r => screenGain(m, r, C));
+  const baseScr = baseAtk.filter(screenOf).map(m => { const on = baseHits([m], false); return {g: scrArr(m), on, off: teraOn ? baseHits([offOf(m)], false) : on}; });
   // Per target: Unaware ignores your stages (but not your Speed); Speed is judged against this target.
   const spdCache = {}, spdAt = (st, i) => (spdCache[st] ??= Float64Array.from(R, r => C.spd(st, r)))[i];
   const unaware = R.map(r => !C.mold && r.abs.includes('Unaware'));
@@ -881,7 +919,8 @@ function compute() {
     if (c.cat === 2) return null;
     const hits = m => { const a = {}; for (const w of WS) { const cw = inWeather(m, C, w); a[w] = Float64Array.from(R, r => mult(cw, r, C) * cw.k * extra(cw, r, C)); } return a; };
     // Hits out of Tera too: a Tera Blast variant's are Normal; with a Tera type picked, every move's
-    return {a: hits(c), plain: c.plain ? hits(c.plain) : teraOn ? hits(offOf(c)) : null, variant: !!c.teraT, b: Float64Array.from(R, r => mult(c, r, C)), sk: skOf(c)};
+    return {a: hits(c), plain: c.plain ? hits(c.plain) : teraOn ? hits(offOf(c)) : null, variant: !!c.teraT, b: Float64Array.from(R, r => mult(c, r, C)), sk: skOf(c), ob: c.ob, ub: c.ub,
+      scr: screenOf(c) ? scrArr(c) : null, dr: c.drain ? Float64Array.from(R, r => drainCover(c, r, C)) : null};
   });
   // Healing: 1 + HEAL_C × heal on every hit, per target and weather (only Strength Sap and the sun/sand heals vary)
   const healArr = new Map();
@@ -901,22 +940,75 @@ function compute() {
     const uA = C.fld ? C.fldU : 0, uM = wm ? Math.min(1, 4 / C.T) : 0;
     const segs = !wm ? [['', 1 - uA], [C.fld, uA]] : !C.tr ? [['', 1 - uM], [wm, uM]]
       : [['', 1 - Math.max(uA, uM)], [C.fld, Math.max(0, uA - uM)], [wm + '|' + C.tr, uM]];
-    let parts = segs.filter(([, p]) => p > 1e-9).map(([w, p]) => ({w, p, fx: setupFx(boosts, C, w), bh: bh[w]}));
+    let parts = segs.filter(([, p]) => p > 1e-9).map(([w, p]) => ({w, p, fx: setupFx(boosts, C, w), bh: bh[w], bd: bd[w]}));
     // Tera Blast in a Tera type counts as Terastallized on the Tera share of attacks only
-    if (teraOn || atk.some(c => c.variant)) { const t = teraShare(); parts = parts.flatMap(q => [{...q, p: q.p * t}, {...q, p: q.p * (1 - t), off: true, bh: bhOff[q.w]}]).filter(q => q.p > 0); }
+    if (teraOn || atk.some(c => c.variant)) { const t = teraShare(); parts = parts.flatMap(q => [{...q, p: q.p * t}, {...q, p: q.p * (1 - t), off: true, bh: bhOff[q.w], bd: bdOff[q.w]}]).filter(q => q.p > 0); }
     const H = [...new Set([...baseHz, ...J.map(j => cands[j].hz).filter(Boolean)])];
-    return {atk, heals, parts, H, u: wm ? uM : uA};
+    const P = {atk, heals, parts, H, ups: [...baseUp, ...atk.filter(c => c.ub)], u: wm ? uM : uA};
+    return P.ups.length ? buildUp(P) : P;
   };
-  const h = [0, 0, 0, 0, 0, 0];
+  const h = [0, 0, 0, 0, 0, 0], dh = [0, 0, 0, 0, 0, 0], sh = [0, 0, 0, 0, 0, 0];
+  // Your best hit on target i, and which stat-raising attack it is (-1: another move). Such an attack is picked where
+  // it beats the rest, counting its bonus ob if greedy is off (the boost helps later hits), but hits without it.
+  let used = -1;
+  const bestHit = (i, q, P) => {
+    for (let s = 0; s < 6; s++) h[s] = q.bh[s][i];
+    for (const c of P.atk) if (!c.ub) { const y = (q.off && c.plain ? c.plain : c.a)[q.w][i]; if (y > h[c.sk]) h[c.sk] = y; }
+    let hit = hitWith(i, h, q.fx), top = hit;
+    used = -1;
+    for (let b = 0; b < P.ups.length; b++) {
+      const c = P.ups[b];
+      sh.fill(0); sh[c.sk] = (q.off && c.plain ? c.plain : c.a)[q.w][i];
+      const y = hitWith(i, sh, q.fx), raw = y / c.ob, z = P.greedy ? raw : y;
+      if (z > top) { top = z; hit = raw; used = b; }
+    }
+    return hit;
+  };
+  // Stages from attacks that raise your Attack or Sp. Atk (Torch Song). Each use adds to them, so like Moxie they
+  // build up: with the attack used on a share u of targets, the average attack has had u × (attacks before it), T / 2
+  // on average, or (T − 1) / 2 after a boosting move's turn. They add to the boosting move's and your abilities'
+  // stages, and help every hit that uses the stat. Tried both using it only where it hits hardest and using it
+  // a little more for the boost, keeping the better.
+  const buildUp = P => {
+    let best = null, bv = -Infinity;
+    for (const greedy of [false, true]) {
+      const t = {...P, greedy}, u = P.ups.map(() => 0);
+      for (const q of P.parts) for (let i = 0; i < N; i++) { bestHit(i, q, t); if (used >= 0) u[used] += q.p * R[i].w / W; }
+      const up = k => u.reduce((s, x, b) => s + x * P.ups[b].ub[k], 0);
+      t.parts = P.parts.map(q => {
+        const m = Math.max(0, C.T - q.fx.n) / 2, st = {...q.fx.st};
+        let pos = q.fx.pos;
+        for (const k of ['a', 's']) { const v = Math.min(6, st[k] + up(k) * m); pos += Math.max(0, v) - Math.max(0, st[k]); st[k] = v; }
+        return {...q, fx: {...q.fx, st, pos, plain: false}};
+      });
+      let v = 0;
+      for (let i = 0; i < N; i++) v += R[i].w * valAt(i, t);
+      if (v > bv) { bv = v; best = t; }
+    }
+    return best;
+  };
+  // Keeping a screen up: one attack in 5 is the screen move instead of your best hit. Only done where it pays.
+  const screenAt = (i, q, hit, g) => {
+    const y = hitWith(i, sh, q.fx);
+    return y > 0 && hit > 0 ? Math.max(0, g + Math.log2(0.8 + 0.2 * Math.min(1, y / hit))) : 0;
+  };
   const valAt = (i, P) => {
     let v = 0;
     const hz = P.H.length ? hzMul(i, P.H) : 1;
     for (const q of P.parts) {
-      for (let s = 0; s < 6; s++) h[s] = q.bh[s][i];
-      for (const c of P.atk) { const y = (q.off && c.plain ? c.plain : c.a)[q.w][i]; if (y > h[c.sk]) h[c.sk] = y; }
       let hm = 1;
       for (const o of P.heals) if (o[q.w][i] > hm) hm = o[q.w][i];
-      v += q.p * f(hitWith(i, h, q.fx) * hm * hz);
+      const hit = bestHit(i, q, P);
+      // A draining attack already heals you, so a healing move beside it only counts for what that leaves
+      if (hm > 1 && hit > 0 && (baseDrain.length || P.atk.some(c => c.dr))) {
+        for (let s = 0; s < 6; s++) dh[s] = q.bd[s][i];
+        for (const c of P.atk) if (c.dr) { const y = (q.off && c.plain ? c.plain : c.a)[q.w][i] * c.dr[i]; if (y > dh[c.sk]) dh[c.sk] = y; }
+        hm = 1 + (hm - 1) * (1 - Math.min(1, hitWith(i, dh, q.fx) / hit));
+      }
+      let sg = 0;
+      for (const o of baseScr) { for (let s = 0; s < 6; s++) sh[s] = (q.off ? o.off : o.on)[q.w][s][i]; sg += screenAt(i, q, hit, o.g[i]); }
+      for (const c of P.atk) if (c.scr) { sh.fill(0); sh[c.sk] = (q.off && c.plain ? c.plain : c.a)[q.w][i]; sg += screenAt(i, q, hit, c.scr[i]); }
+      v += q.p * (f(hit * hm * hz) + sg);
     }
     return v;
   };
@@ -1109,7 +1201,7 @@ function render() {
     const alts = R.singles.filter(x => isHeal(x.c) && x.c.key !== s.c.key).sort((a, b) => b.g - a.g).slice(0, 6);
     det.innerHTML = `<h2>${mvTag(s.c)} adds</h2><p class="note" style="margin:4px 0 0">${esc(moveInfo(s.c))}</p>
       <div class="big"><div><b class="g">${fmt(s.g)}</b>average damage</div></div>
-      <p class="note">Healing counts on every hit, since staying in longer is more damage dealt: bigger heals count for more than their share (they can outpace a target's damage), and bulky Pokémon get more from each (yours: ×${+C.hb.toFixed(2)} the median)${s.c.heal === 'sap' ? ". Strength Sap heals by each target's Attack, so it's worth most against physical attackers" : ''}${s.c.heal === 'sun' || s.c.heal === 'sand' ? ', with the weather your set gives it' : ''}. A moveset takes one healing move, beside one boosting move.</p>
+      <p class="note">Healing counts on every hit, since staying in longer is more damage dealt: bigger heals count for more than their share (they can outpace a target's damage), and bulky Pokémon get more from each (yours: ×${+C.hb.toFixed(2)} the median)${s.c.heal === 'sap' ? ". Strength Sap heals by each target's Attack, so it's worth most against physical attackers" : ''}${s.c.heal === 'sun' || s.c.heal === 'sand' ? ', with the weather your set gives it' : ''}. A draining attack in the set covers part of it. A moveset takes one healing move, beside one boosting move.</p>
       ${alts.length ? `<h3>Other healing moves</h3><p class="note" style="margin:0">${alts.map(a => `${esc(a.c.name)} ${fmt(a.g)} <span>(${esc(moveInfo(a.c))})</span>`).join('<br>')}</p>` : ''}`;
   }
   else if (s.c.weather) {

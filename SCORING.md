@@ -236,6 +236,20 @@ IVs and natures blur it, so a gap of about 8 points is 3:1.
 | Draining | +0.6 × the share healed (Drain Punch, Giga Drain ×1.3, Draining Kiss ×1.45); costs like recoil against Liquid Ooze |
 | Sappy Seed's Leech Seed | ×1.4 (not on Grass types or Magic Guard) |
 | Stealth Rock, Spikes (Stone Axe, Ceaseless Edge) | The chip helps every move against later targets: up for about three-quarters of wild targets (if you set it on the first one, the rest of the wild stretch before the next trainer battle, mystery encounter or new biome) or most of a trainer's team. Hazards last until a trainer battle or new biome, and each Ceaseless Edge hit adds a layer of Spikes, up to 3 (1/8, 1/6, 1/4 of HP), so targets are counted as meeting 1.6 layers in the wild and 2 in a trainer's team. Stealth Rock has one layer |
+| Reflect, Light Screen (Baddy Bad, Glitzy Glow) | See below |
+
+**Screens** set by an attack follow PokeRogue's rules. A screen lasts 5 turns
+counting the one it's used on, and using the move again doesn't refresh it, so
+keeping it up takes one attack in 5 and covers every enemy turn if you move
+first, 4 in 5 if not. It halves physical (Reflect) or special (Light Screen)
+damage, or cuts it by a third in double battles (about 1 in 8). Crits and
+Infiltrator go through it. The damage it saves is valued like Defense, by the
+share of each target's hits it applies to (from its Attack and Sp. Atk): about
+×1.14 against a balanced attacker, up to about ×1.3 against a one-sided one. If the screen move
+isn't your best hit on a target, that one attack in 5 costs its difference.
+Reflect, Light Screen and Aurora Veil themselves aren't suggested: a turn
+without damage costs more than this. Moves that break screens (Brick Break)
+aren't counted.
 
 Long Reach makes your moves non-contact, which avoids the contact costs (and
 Fluffy's halving, and Tough Claws' boost).
@@ -320,8 +334,20 @@ defense against the median, from half to double. Status damage from an orb
 Poison Heal takes 4% off.
 
 An attack's own stat change counts on the share of your hits it lasts for
-(Torch Song ×1.3, Draco Meteor ×0.67, Close Combat ×0.85). A change to the
-target lasts only that fight, so it counts about half (Lumina Crash ×1.35).
+(Draco Meteor ×0.67, Close Combat ×0.85). A change to the target lasts only
+that fight, so it counts about half (Lumina Crash ×1.35).
+
+**Attacks that raise your Attack or Sp. Atk** (Torch Song, Fiery Dance, or
+Superpower with Contrary) build up like Moxie, and the stages help every hit
+that uses the stat:
+
+- They count at their average over the attacks a boost gets (T): stages per use ×
+  the share of targets the attack is used on × T / 2.
+- The attack is used where it's your best hit, or a little more often for the
+  sake of the boost if that comes out ahead.
+- A boosting move adds to the same stages, and each one past +1 counts less. So
+  Calm Mind beside Torch Song gains less than beside a plain attack, and with
+  Torch Song as your only attack it isn't worth its turn.
 
 ## Boosting moves
 
@@ -338,18 +364,23 @@ hits). So it beats a coverage move when there's little coverage left to gain.
 ## Healing moves
 
 Staying in longer is more damage dealt, so a healing move multiplies every hit
-by **1 + 0.2 × its value**. **A moveset gets one healing move**, beside its
+by **1 + 0.15 × its value**. **A moveset gets one healing move**, beside its
 boosting move.
 
 - **Bigger heals count for more than their share**: a heal of share *h* of your
   HP is worth *h* / (1 − *h*) of a Recover, up to two-thirds, because a heal that
   outpaces a target's damage keeps you in indefinitely.
+- **Draining attacks overlap with it**: Drain Punch already heals you while you
+  attack, so a healing move beside it only counts for what's left. Against each
+  target, a move draining 50% or more covers the heal by its hit ÷ your best hit:
+  all of it where the draining move is your best one, half where it does half as
+  much. Smaller drains cover less, and Liquid Ooze targets don't count.
 - **Bulky Pokémon get more from each heal**: the value is scaled by bulk (half to
   double), since the same share of HP is more hits survived.
 
 | Move | Heal | Worth |
 |---|---|---|
-| Recover, Roost, Slack Off, Soft-Boiled… | 50% | 1 Recover (×1.1 at median bulk, up to ×1.2) |
+| Recover, Roost, Slack Off, Soft-Boiled… | 50% | 1 Recover (×1.075 at median bulk, up to ×1.15) |
 | Morning Sun, Synthesis, Moonlight | 50%; 67% in sun, 25% in other weather | 2 Recovers in sun |
 | Shore Up | 50%; 67% in sand | 2 Recovers in sand |
 | Life Dew, Jungle Healing, Lunar Blessing | 25% | ⅓ of a Recover |
@@ -357,7 +388,7 @@ boosting move.
 | Rest | Counted as 20% (two turns asleep) | |
 | Strength Sap | The target's Attack against your HP (level 100, average IVs), plus 0.1 of a Recover against physical attackers for their −1 Attack | Most against physical attackers; Liquid Ooze turns it into damage |
 
-Triage gives heals ×1.15. The 0.2 weight is set low on purpose.
+Triage gives heals ×1.15. The 0.15 weight is set low on purpose.
 
 ## Weather
 
