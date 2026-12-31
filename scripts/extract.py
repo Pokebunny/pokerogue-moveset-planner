@@ -203,6 +203,11 @@ for a, b in zip(starts, starts[1:]):
             kinds = [STATUS_CODE[x] for x in re.findall(r'StatusEffect\.(\w+)', sm.group(2)) if x in STATUS_CODE]
         if kinds and 'true' not in sm.group(2):
             statuses.append([kinds, 100 if chance < 0 else chance])
+    # Damage every turn: binding moves and Salt Cure
+    if '.attr(TrapAttr' in chunk:
+        statuses.append([['trap'], 100])
+    if 'SALT_CURED' in chunk:
+        statuses.append([['salt'], 100])
     # Weather tags: T rain 100% / sun 50% accuracy, O rain 100%, Z snow or hail 100%, L sun skips the charge
     # (half power in other weather), R rain skips the charge, B Weather Ball, H Hydro Steam (x1.5 in sun)
     wx = ''.join(t for t, pat in (('T', 'ThunderAccuracyAttr'), ('O', 'StormAccuracyAttr'), ('Z', 'BlizzardAccuracyAttr'),
@@ -211,18 +216,19 @@ for a, b in zip(starts, starts[1:]):
     moves[mid] = [name, TYPE_IDX[mtype], 0 if cat == 'PHYSICAL' else 1, power, 100 if acc < 0 else acc, hits, fl, recoil, changes, chance,
                   priority, drain, statuses, wx]
 
-# Status moves the planner values: stat boosts, healing and weather. Cat 2, no power; recoil holds an HP
+# Status moves the planner values: stat boosts, healing, weather, and ones that put a status on the target ([12]; flag
+# L for Leech Seed, z for powder moves, d for sound, i if the target's type can be immune). Cat 2, no power; recoil holds an HP
 # cost (flag h); [13] is '', [14] the healing (share of max HP, or sun / sand / sap / rest / wish) and
 # [15] the weather set. Evasion/accuracy-only moves are left out, Stuff Cheeks needs a berry, Swallow
 # needs Stockpile, and Chilly Reception switches out.
 WEATHER_CODE = {'SUNNY': 'sun', 'RAIN': 'rain', 'SANDSTORM': 'sand', 'HAIL': 'hail', 'SNOW': 'snow'}
 for a, b in zip(starts, starts[1:]):
     chunk = msrc[a:b]
-    m = re.match(r'\n    new (?:SelfStatusMove|StatusMove)\(MoveId\.(\w+),\s*PokemonType\.(\w+),\s*-?\d+,\s*-?\d+,\s*-?\d+,\s*(-?\d+)', chunk)
+    m = re.match(r'\n    new (?:SelfStatusMove|StatusMove)\(MoveId\.(\w+),\s*PokemonType\.(\w+),\s*(-?\d+),\s*-?\d+,\s*-?\d+,\s*(-?\d+)', chunk)
     if (not m or '.unimplemented()' in chunk or m.group(1) in ('STUFF_CHEEKS', 'CHILLY_RECEPTION', 'SWALLOW')
             or m.group(2) not in TYPE_IDX):
         continue
-    mid, mtype, priority = m.group(1), m.group(2), int(m.group(3))
+    mid, mtype, acc, priority = m.group(1), m.group(2), int(m.group(3)), int(m.group(4))
     changes, cost = [], 0
     for sm in re.finditer(r'\.attr\(StatStageChangeAttr,\s*\[([^\]]*)\],\s*(-?\d+),\s*true([^)]*)\)', chunk):
         if 'condition' in sm.group(3):
@@ -254,10 +260,20 @@ for a, b in zip(starts, starts[1:]):
         heal = float(hm.group(1))
     wm = re.search(r'\.attr\(WeatherChangeAttr,\s*WeatherType\.(\w+)\)', chunk)
     weather = WEATHER_CODE.get(wm.group(1), '') if wm else ''
+    ail, fl = [], 'h' if cost else ''
     if not any(st > 0 for _, st, _, _ in changes) and not heal and not weather:
-        continue
+        sm = re.search(r'\.attr\(StatusEffectAttr,\s*StatusEffect\.(\w+)\)', chunk)
+        if sm and sm.group(1) in STATUS_CODE:
+            ail = [[[STATUS_CODE[sm.group(1)]], 100]]
+        elif mid == 'YAWN':
+            ail = [[['slp'], 100]]
+        if not ail and mid != 'LEECH_SEED':
+            continue
+        fl = ('L' if mid == 'LEECH_SEED' else '') + ('z' if '.powderMove()' in chunk else '') + ('d' if '.soundBased()' in chunk else '') \
+            + ('i' if 'RespectAttackTypeImmunityAttr' in chunk else '')
+        changes = []
     name = names['move'].get(camel(mid), {}).get('name') or mid.replace('_', ' ').title()
-    moves[mid] = [name, TYPE_IDX[mtype], 2, 0, 100, 0, 'h' if cost else '', cost, changes, -1, priority, 0, [], '', heal, weather]
+    moves[mid] = [name, TYPE_IDX[mtype], 2, 0, 100 if acc < 0 or not (ail or 'L' in fl) else acc, 0, fl, cost, changes, -1, priority, 0, ail, '', heal, weather]
 
 tier_names = ['Common', 'Great', 'Ultra']
 tm_tier = {k: tier_names.index(v.capitalize()) for k, v in

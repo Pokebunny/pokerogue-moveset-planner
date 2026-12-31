@@ -9,7 +9,7 @@ egg moves), then ranks the rest by how much damage they add to the STAB moves
 the best set uses. That way, hitting the Pokémon that resist your STAB counts the most,
 and stat-boosting and healing moves compete on equal terms: a boost or a heal
 multiplies every hit, so it wins when there's little coverage left to gain. A
-moveset gets one boosting move and one healing move at most, so the rest of its
+moveset gets one boosting, one healing and one status move at most, so the rest of its
 slots go to attacks. Weather counts when your Pokémon sets it itself: a weather
 ability does it for free, a weather move costs a turn like any boost.
 

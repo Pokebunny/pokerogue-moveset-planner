@@ -118,12 +118,22 @@ count on the hits that follow on the same target, from the attacks each enemy
 takes (above).
 
 - **Statuses** do their damage on those turns, and stop some of the target's:
-  burn half its physical damage, paralysis 40%, sleep and freeze 80%, confusion
-  a third. A flinch stops its hit if you moved first.
+  burn half its physical damage, paralysis 1 turn in 8 (PokeRogue's rate) and
+  half its Speed, sleep one turn or two, freeze about the same, confusion a
+  third. A flinch stops its hit if you moved first. Binding moves (Whirlpool,
+  Infestation) take 1/8 of its HP a turn, and Salt Cure 1/16, or 1/8 from Water
+  and Steel types.
+- **Status moves** (Will-O-Wisp, Toxic, Thunder Wave, Spore, Yawn, Leech Seed)
+  take a turn first. For each target, using one and then attacking is compared
+  with just attacking: the turns each takes, and the HP you lose in them. It's
+  only used where it comes out ahead, once a target. A miss wastes the turn.
+  Type and ability immunities count, including Grass types and powder, and Dark
+  types if you have Prankster. Making the target easier to catch isn't scored.
 - **Drops to the target's stats** (Lumina Crash) help those later hits.
 - **Hex, Venoshock and the like** double on the later hits if your ability, or
   another attack you opened with, gave the target the status. That opening hit
-  counts at its own damage and accuracy.
+  counts at its own damage and accuracy. A status move first doubles all of them
+  (but not Wake-Up Slap or Smelling Salts, which cure it).
 
 ### Judgment calls
 
@@ -264,7 +274,7 @@ so those moves keep 60 power there.
 The status can come from any attack in your set or your ability (Toxic Chain,
 Poison Touch), on the hits you make on the same target before it (see the
 target's condition). Immune targets (by type, ability or your Misty Terrain)
-don't count. Status moves like Toxic aren't suggested, so they aren't counted.
+don't count.
 
 Left at their listed power, as their conditions are rare or can't be planned:
 Lash Out, Stomping Tantrum, Temper Flare, Retaliate and Assurance. Rollout, Ice
@@ -574,8 +584,8 @@ since its lowered Defense costs more than the planner counts.
 
 ## How sets are found
 
-A moveset has up to four moves, with one boosting move and one healing move at
-most. STAB moves get no guaranteed place. Trying every set would take minutes,
+A moveset has up to four moves, with one boosting move, one healing move and
+one status move (Toxic, Spore) at most. STAB moves get no guaranteed place. Trying every set would take minutes,
 so the planner:
 
 1. Keeps the three best attacks of each type and category, plus status moves
@@ -599,6 +609,11 @@ In the ranking, other moves of the same type that add at least 80% as much as
 its best are listed under it as close, for rows that add at least 1%.
 
 ## Not modelled
+
+Moves whose value goes to a teammate or that need one (Parting Shot, Baton Pass,
+and the switch on U-turn and Volt Switch), entry hazard moves, Protect,
+Substitute, Taunt, Trick Room, Tailwind, and status moves that only lower the
+target's stats.
 
 Tera's effect on your defenses, Stellar Tera, terrain you don't set with an
 ability (above), held items other than
