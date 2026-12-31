@@ -127,8 +127,17 @@ takes (above).
   take a turn first. For each target, using one and then attacking is compared
   with just attacking: the turns each takes, and the HP you lose in them. It's
   only used where it comes out ahead, once a target. A miss wastes the turn.
+  It isn't used against a target you'd lose to anyway (it takes all your HP, and
+  a healing move can't keep up), since dragging that out gains nothing.
   Type and ability immunities count, including Grass types and powder, and Dark
   types if you have Prankster. Making the target easier to catch isn't scored.
+- **Protect** and the like are used every other turn (more in a row mostly
+  fails), under the same rules: you skip a hit while poison, Leech Seed,
+  binding moves and Salt Cure keep hurting the target. A contact move blocked
+  by Baneful Bunker or Burning Bulwark poisons or burns it, and Spiky Shield
+  takes 1/8 of its HP.
+- **Stealth Rock and Spikes** as moves count the same as from an attack (Stone
+  Axe), except that they take a turn each stretch, and Spikes is one layer.
 - **Drops to the target's stats** (Lumina Crash) help those later hits.
 - **Hex, Venoshock and the like** double on the later hits if your ability, or
   another attack you opened with, gave the target the status. That opening hit
@@ -184,6 +193,22 @@ These aren't in PokeRogue's code and can't be worked out from it:
 - **Multiscale and Shadow Shield** halve hits at full HP, counted on about 60%
   of the hits you open with (×0.7). A multi-hit move takes the halving on its
   first hit only (×0.9 for 2–5 hits).
+
+**Your abilities that cut the damage you take** count as bulk:
+
+- Type immunities and resistances (Levitate, Water Absorb, Thick Fat, Filter):
+  each target uses its best move against you, one of its own types or a neutral
+  one, with and without the ability. What an absorbed hit heals or boosts isn't
+  counted.
+- Fur Coat, Ice Scales and Fluffy cut physical, special or contact hits.
+- Intimidate lowers only the first enemy's Attack in a stretch, and Disguise and
+  Ice Face block one hit in it: PokeRogue brings them back at the next trainer
+  battle or new biome, not each wild battle.
+- Multiscale, Shadow Shield and Tera Shell halve hits at full HP, and Sturdy
+  survives one, as your HP is played out. Typical hits don't knock you out from
+  full HP, so Sturdy rarely adds anything.
+- Stamina and Weak Armor change your stats as you're hit.
+- Wonder Guard isn't counted.
 
 ### Accuracy
 
@@ -585,7 +610,8 @@ since its lowered Defense costs more than the planner counts.
 ## How sets are found
 
 A moveset has up to four moves, with one boosting move, one healing move and
-one status move (Toxic, Spore) at most. STAB moves get no guaranteed place. Trying every set would take minutes,
+one status move (Toxic, Spore), one Protect and
+one hazard move at most. Curse is a boosting move, except for Ghost types. STAB moves get no guaranteed place. Trying every set would take minutes,
 so the planner:
 
 1. Keeps the three best attacks of each type and category, plus status moves
@@ -611,13 +637,13 @@ its best are listed under it as close, for rows that add at least 1%.
 ## Not modelled
 
 Moves whose value goes to a teammate or that need one (Parting Shot, Baton Pass,
-and the switch on U-turn and Volt Switch), entry hazard moves, Protect,
-Substitute, Taunt, Trick Room, Tailwind, and status moves that only lower the
+and the switch on U-turn and Volt Switch), Toxic Spikes, Sticky Web, Endure,
+Curse on Ghost types, Substitute, Taunt, Trick Room, Tailwind, and status moves that only lower the
 target's stats.
 
 Tera's effect on your defenses, Stellar Tera, terrain you don't set with an
 ability (above), held items other than
 Wide Lens, crit items and status orbs, weather you don't set yourself (biome weather), what
 weather does to the damage you take, stat changes' effect on Gyro Ball and Electro Ball, Stakeout, Supreme
-Overlord, Sturdy and Tera Shell, and the other moves whose power depends on the situation (Return,
+Overlord, a target's Sturdy and Tera Shell, and the other moves whose power depends on the situation (Return,
 Magnitude and Punishment are marked "varies"; the rest are above).

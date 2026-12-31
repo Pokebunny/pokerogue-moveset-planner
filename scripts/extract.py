@@ -243,6 +243,8 @@ for a, b in zip(starts, starts[1:]):
         cost = round(1 / int(ch.group(3)), 3)
     if 'GrowthStatStageChangeAttr' in chunk:  # +2 in sun
         changes.append(['as', 1, 1, 100])
+    if 'CurseAttr' in chunk:  # Ghost types use it differently: app.js leaves it out for them
+        changes = [['ad', 1, 1, 100], ['e', -1, 1, 100]]
     heal = 0
     hm = re.search(r'\.attr\(HealAttr,\s*([\d.]+)', chunk)
     if mid == 'STRENGTH_SAP':
@@ -267,10 +269,17 @@ for a, b in zip(starts, starts[1:]):
             ail = [[[STATUS_CODE[sm.group(1)]], 100]]
         elif mid == 'YAWN':
             ail = [[['slp'], 100]]
-        if not ail and mid != 'LEECH_SEED':
+        # Protect and the like (flag 0), with what blocking contact does: poison, burn, or 1/8 of its HP (flag 1);
+        # Stealth Rock and one layer of Spikes (the attacks' flags S and T)
+        guard = 'ProtectAttr' in chunk and 'ENDURING' not in chunk
+        if guard:
+            ail = [[[k], 100] for tag, k in (('BANEFUL_BUNKER', 'psn'), ('BURNING_BULWARK', 'brn')) if tag in chunk]
+        hazard = {'STEALTH_ROCK': 'S', 'SPIKES': 'T'}.get(mid, '')
+        if not ail and mid != 'LEECH_SEED' and not guard and not hazard:
             continue
         fl = ('L' if mid == 'LEECH_SEED' else '') + ('z' if '.powderMove()' in chunk else '') + ('d' if '.soundBased()' in chunk else '') \
-            + ('i' if 'RespectAttackTypeImmunityAttr' in chunk else '')
+            + ('i' if 'RespectAttackTypeImmunityAttr' in chunk else '') + hazard + ('0' if guard else '') \
+            + ('1' if 'SPIKY_SHIELD' in chunk else '')
         changes = []
     name = names['move'].get(camel(mid), {}).get('name') or mid.replace('_', ' ').title()
     moves[mid] = [name, TYPE_IDX[mtype], 2, 0, 100 if acc < 0 or not (ail or 'L' in fl) else acc, 0, fl, cost, changes, -1, priority, 0, ail, '', heal, weather]
