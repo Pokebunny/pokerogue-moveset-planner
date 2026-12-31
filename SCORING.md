@@ -207,7 +207,8 @@ These aren't in PokeRogue's code and can't be worked out from it:
 - Multiscale, Shadow Shield and Tera Shell halve hits at full HP, and Sturdy
   survives one, as your HP is played out. Typical hits don't knock you out from
   full HP, so Sturdy rarely adds anything.
-- Stamina and Weak Armor change your stats as you're hit.
+- Stamina and Weak Armor change your stats as you're hit, played out attack by
+  attack: the more Speed Weak Armor gives you, the less often you're hit.
 - Wonder Guard isn't counted.
 
 ### Accuracy

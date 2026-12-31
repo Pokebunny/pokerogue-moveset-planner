@@ -35,6 +35,7 @@ label.cb{display:flex;align-items:center;gap:8px;min-height:44px;font-size:15px;
 @media(max-width:760px){.top{grid-template-columns:minmax(0,1fr)}}
 details{margin-top:12px}
 summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+#eggbox{margin-top:10px}#eggs .cb{min-height:30px;margin:0;padding:0}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{--c:#888;font:600 14px Inter,sans-serif;min-height:40px;padding:6px 12px;border-radius:999px;border:2px solid var(--c);background:transparent;color:var(--ink);cursor:pointer}
 .chip[aria-pressed=true]{background:var(--c);color:#fff;text-shadow:0 1px 1px #0006}
@@ -119,7 +120,8 @@ footer a{color:inherit}
 <div class="opts">
 <div><label class="f" for="mode">Suggest</label>
 <select id="mode"><option value="learn">Moves it can learn</option><option value="any">Any type (generic 80 power)</option></select></div>
-<div id="srcbox"><span class="f">Learned by</span><div class="chips" id="src"></div></div>
+<div id="srcbox"><span class="f">Learned by</span><div class="chips" id="src"></div>
+<div id="eggbox"><span class="f">Egg moves you have</span><div id="eggs"></div></div></div>
 <div><label class="f" for="ab">Your ability</label><select id="ab"></select>
 <label class="cb"><input type="checkbox" id="pas"><span id="paslbl">Passive unlocked</span></label></div>
 <div><label class="f" for="nature">Nature</label><select id="nature"></select></div>

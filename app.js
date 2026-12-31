@@ -92,7 +92,11 @@ const ORB_AB = {Guts: 'brn', 'Marvel Scale': 'brn', 'Flare Boost': 'brn', 'Toxic
 const ORB_NAME = {brn: 'Flame Orb', tox: 'Toxic Orb'};
 const PRIO_BLOCK = new Set(['Queenly Majesty', 'Dazzling', 'Armor Tail']);
 const UNIGNORABLE = new Set(['Comatose', 'Liquid Ooze', 'No Guard', 'Magic Guard', 'Shadow Shield', 'Full Metal Body']);
-const SOURCES = [['L','Level-up'],['T','TM'],['E','Egg move'],['R','Rare egg move']];
+const SOURCES = [['L','Level-up'],['T','TM']];
+// Which of a Pokémon's four egg moves you have, all unless you've unticked some; kept for its whole family (S.eggs: the
+// slots unticked, by starter)
+const hasEgg = (m, i) => !(S.eggs[m.er] || []).includes(i);
+const learns = (m, i, s) => (s[0] !== 'E' && S.src.includes(s[0])) || m.e.some((x, k) => x === i && hasEgg(m, k));
 const TIERS = ['Common','Great','Ultra'];
 
 const f = x => Math.log2(Math.max(x, 0.125));
@@ -105,8 +109,8 @@ const key = s => norm(s).trim().toLowerCase();
 let T, CH, MOVES, TMT, mons, byName, MED_SP = 80, MED_AT = 90, MED_MON = {hp: 80, df: 80, sd: 80}, MED_HB = 1e5;
 // Bulk at level 100 (average IVs): HP × mean defense. Base-stat products underrate HP, which gains 110 more.
 const bulk100 = (hp, df, sd) => (2 * hp + 125) * (df + sd + 20);
-const DEF = {target:'Eternatus',crit:'0',lens:'0',draw:'on',mon:'Garchomp',stab:['Dragon','Ground'],mode:'learn',src:['L','T','E','R'],ab:'Rough Skin',nature:'',tera:'',orb:'auto',pas:false,cat:'auto',pool:'fe',defab:'reg',defpas:false,k:'auto',sig:'off',pin:[],drop:[]};
-let S = {...DEF};
+const DEF = {target:'Eternatus',crit:'0',lens:'0',draw:'on',mon:'Garchomp',stab:['Dragon','Ground'],mode:'learn',src:['L','T'],eggs:{},ab:'Rough Skin',nature:'',tera:'',orb:'auto',pas:false,cat:'auto',pool:'fe',defab:'reg',defpas:false,k:'auto',sig:'off',pin:[],drop:[]};
+let S = {...DEF, eggs: {}};
 // Natures: [raised, lowered] (×1.1 / ×0.9, applied to base stats)
 const NATURES = {Hardy: [], Lonely: ['at', 'df'], Brave: ['at', 'sp'], Adamant: ['at', 'sa'], Naughty: ['at', 'sd'],
   Bold: ['df', 'at'], Relaxed: ['df', 'sp'], Impish: ['df', 'sa'], Lax: ['df', 'sd'],
@@ -132,7 +136,7 @@ function srcLabel(m) {
   if (!s) return '';
   if (s[0] === 'L') { const lv = s.slice(1); return lv === 'Evo' ? 'Evolution move' : lv === 'Relearn' ? 'Relearn only' : 'Lv ' + lv; }
   if (s === 'T') return 'TM' + (TMT[m.i] != null ? ' (' + TIERS[TMT[m.i]] + ')' : '');
-  return s === 'E' ? 'Egg move' : 'Rare egg move';
+  return s === 'E4' ? 'Rare egg move' : 'Egg move';
 }
 let curOrb = '';
 function powerLabel(m) {
@@ -326,14 +330,15 @@ function ctx() {
   pb /= less[0]; sb /= less[1]; hb = 2 / (1 / pb + 1 / sb);
   const sp = (m ? m.sp : MED_SP) * nm('sp'), TLs = fights().map(k => timeline(k, hb, chip)), mean = g => TLs.reduce((t, x) => t + g(x), 0) / TLs.length;
   // TL: averaged over the kinds of fight
-  const TL = {T: mean(x => x.T), before: mean(x => x.before), share: d => mean(x => x.share(d))}, T = TL.T;
+  const TL = {T: mean(x => x.T), before: mean(x => x.before), share: d => mean(x => x.share(d)),
+    odds: Array.from({length: Math.max(...TLs.map(x => x.odds.length))}, (_, t) => mean(x => x.odds[t] || 0))}, T = TL.T;
   // How much more often a Speed stage change has you moving first, averaged over the targets
   const memo = {};
   const firstGain = st => memo[st] ??= R.reduce((t, r) => t + r.w * (pFirst(sp * stageMult(st), r.m.sp ?? MED_SP) - pFirst(sp, r.m.sp ?? MED_SP)), 0) / W;
   // Weather from the ability or passive; Protosynthesis raises the highest stat in sun
   const wxAb = [...A].find(a => WEATHER_AB[a]) || '', nat = {at, df, sa, sd, sp};
   const proto = Object.keys(nat).reduce((a, b) => nat[b] > nat[a] ? b : a);
-  const abSt = abilityStages(m, A, proto, TL, hitsPer(), R, W);
+  const abSt = abilityStages(m, A, proto, TL, hitsPer(), R, W, sp);
   // Terrain from the ability or passive, set the same way as weather. fld: the field your abilities give, as a
   // 'weather|terrain' key, on the share fldU of attacks (Mega Sol's sun is always on, alone).
   const trAb = [...A].find(a => TERRAIN_AB[a]) || '', wx = wxAb ? WEATHER_AB[wxAb] : '', tr = trAb ? TERRAIN_AB[trAb] : '';
@@ -342,7 +347,7 @@ function ctx() {
   const phi = r => bat.reduce((t, b) => t + b.phi(r), 0) / bat.length, r0 = (1 - 0.5 / Math.max(1, hitsPer())) / hb + chip / HIT_HP();
   const lam = Math.log(lifeWith(Math.max(0, r0 - 0.25), 0, 0) / lifeWith(Math.max(0, r0 - 0.25) + 0.5, 0, 0)) / 0.5, lamGain = Math.log(lifeWith(r0, 0.15, 0) / lifeWith(r0, 0, 0)) / 0.15;
   // What differs by kind of fight
-  const byFight = TLs.map((x, i) => { const u = wxAb === 'Mega Sol' ? 1 : x.share(5); return {kind: fights()[i], TL: x, T: x.T, hits: bat[i].hits, phi: bat[i].phi, turns: bat[i].turns, fldU: tr ? x.share(5) : u, abSt: abilityStages(m, A, proto, x, bat[i].hits, R, W)}; });
+  const byFight = TLs.map((x, i) => { const u = wxAb === 'Mega Sol' ? 1 : x.share(5); return {kind: fights()[i], TL: x, T: x.T, hits: bat[i].hits, phi: bat[i].phi, turns: bat[i].turns, fldU: tr ? x.share(5) : u, abSt: abilityStages(m, A, proto, x, bat[i].hits, R, W, sp)}; });
   return {byFight, m, A, abSt, at, sa, sp, T, TL, phi, lam, lamGain, w: T / (T + 1), firstGain, df, nature, natDef, top: Math.max(at, sa), mold: [...A].some(a => MOLD.has(a)),
     types: m ? m.t : [], hb, pb, sb, orb, chip, tera: ORDER.includes(S.tera) ? S.tera : '', wx, wxAb, wxU, proto,
     tr, trAb, fld: wx + (tr ? '|' + tr : ''), fldU: tr ? TL.share(5) : wxU,
@@ -354,7 +359,7 @@ function ctx() {
 // one per HITS attacks, none against a single boss (it has several health bars), so they average TL.before of those.
 // Speed Boost skips the turn you're sent in, which is already the first. Entry abilities fire each time you're sent
 // out, which is when stages reset.
-function abilityStages(m, A, proto, TL, hits, R, W) {
+function abilityStages(m, A, proto, TL, hits, R, W, sp) {
   const st = {a: 0, s: 0, d: 0, f: 0, e: 0}, half = TL.before;
   const ko = S.pool === 'one' ? 0 : Math.min(0.95, 1 / hits);
   const PROTO = {at: 'a', sa: 's', df: 'd', sd: 'f', sp: 'e'};
@@ -366,9 +371,19 @@ function abilityStages(m, A, proto, TL, hits, R, W) {
     if (ENTRY_AB[a]) st[ENTRY_AB[a]] += 1;
   }
   if (A.has('Speed Boost')) st.e += half;
-  // Stamina: +1 Defense each time you're hit. Weak Armor: −1 Defense and +2 Speed each time a physical move hits you
-  if (A.has('Stamina')) st.d += HIT_ODDS * half;
-  if (A.has('Weak Armor')) { st.d -= HIT_ODDS * half / 2; st.e += HIT_ODDS * half; }
+  // Stamina: +1 Defense each time you're hit. Weak Armor: −1 Defense and +2 Speed each time a physical move hits you.
+  // Played out attack by attack, since the faster you get, the less you're hit: every attack but the one that knocks a
+  // target out after you move first. They're averaged over the attacks of a stretch.
+  if (A.has('Stamina') || A.has('Weak Armor')) {
+    const mean = g => R.reduce((t, r) => t + r.w * g(r), 0) / W, phys = mean(r => physShare(r.m)), cap = v => Math.max(-6, Math.min(6, v));
+    let d = 0, e = 0;
+    for (const p of TL.odds) {
+      st.d += p * d; st.e += p * e;
+      const hit = Math.max(0, 1 - mean(r => pFirst(sp * stageMult(e), r.m.sp ?? MED_SP)) / Math.max(1, hits));
+      if (A.has('Stamina')) d = cap(d + hit);
+      if (A.has('Weak Armor')) { d = cap(d - hit * phys); e = cap(e + 2 * hit * phys); }
+    }
+  }
   // Download: +1 Attack if the target's Defense is lower than its Sp. Def, else +1 Sp. Atk
   if (A.has('Download')) {
     const p = R.reduce((t, r) => t + r.w * (r.m.df == null ? 0.5 : r.m.df < r.m.sd ? 1 : 0), 0) / W;
@@ -943,7 +958,7 @@ function abilityRows(pool) {
 }
 
 function movePool(C) {
-  if (S.mode === 'learn') return C.m ? C.m.l.filter(([, s]) => S.src.includes(s[0])).map(([i, s]) => mkMove(i, s)).filter(m => m.name !== 'Curse' || !C.m.t.includes('Ghost')) : [];
+  if (S.mode === 'learn') return C.m ? C.m.l.filter(([i, s]) => learns(C.m, i, s)).map(([i, s]) => mkMove(i, s[0] === 'E' || S.src.includes(s[0]) ? s : 'E' + (C.m.e.indexOf(i) + 1))).filter(m => m.name !== 'Curse' || !C.m.t.includes('Ghost')) : [];
   const cat = C.at >= C.sa ? 0 : 1;
   const g = ORDER.map(t => ({key: 'g' + t, name: t + ' move', type: t, cat, power: 80, acc: 100, hits: 1, is: {}, src: '', gen: 1}));
   for (const [k, nm] of [['a', 'Attack'], ['s', 'Sp. Atk']]) g.push({key: 'gb' + k, name: `+2 ${nm} move`, type: 'Normal', cat: 2, power: 0, acc: 100,
@@ -1046,7 +1061,8 @@ function timeline(kind, hb, chip) {
     q.push(e * (1 - p) ** t);
   }
   const T = q.reduce((a, b) => a + b), share = d => q.reduce((a, x, t) => a + x * Math.max(0, Math.min(1, d - t)), 0) / T;
-  return {T, share, before: q.reduce((a, x, t) => a + x * t, 0) / T};
+  // odds: the share of your attacks that are the 1st, 2nd, 3rd… of a stretch
+  return {T, share, odds: q.map(x => x / T), before: q.reduce((a, x, t) => a + x * t, 0) / T};
 }
 const boostWhy = () => S.pool === 'tough' ? 'the rest of the trainer\'s team' : S.pool === 'one' ? 'one attack per health bar' : 'a wild stretch, before the next trainer battle, mystery encounter or new biome, or the rest of a trainer\'s team,';
 // Share of attacks made Terastallized. PokeRogue allows one Tera every 10 waves, lasting until the next trainer
@@ -1716,6 +1732,10 @@ function renderControls(C, R) {
   $('mon').value = S.mon || '';
   $('monnote').textContent = C.m ? `${C.m.t.join(' / ')} · Atk ${C.m.at} · Sp. Atk ${C.m.sa} · Speed ${C.m.sp}${C.m.p ? ' · Passive: ' + C.m.p : ''}${C.wx ? ` · ${C.wxAb} sets ${WEATHER_NAME[C.wx]} (counted on ${Math.round(C.wxU * 100)}% of attacks)` : ''}${C.tr ? ` · ${C.trAb} sets ${TERRAIN_NAME[C.tr]} (counted on ${Math.round(C.fldU * 100)}% of attacks${C.gnd ? '' : "; you aren't grounded, so only its effects on targets and your abilities count"})` : ''}${abStNote(C)}`
     : S.mode === 'learn' ? 'Pick a Pokémon to see the moves it can learn.' : '';
+  $('eggbox').hidden = !(S.mode === 'learn' && C.m && C.m.e.length);
+  const eggs = C.m ? C.m.e : [], eggHtml = eggs.map((x, i) => `<label class="cb"><input type="checkbox" data-egg="${i}"${typeof x === 'string' ? ' disabled' : ''}><span>${esc(typeof x === 'string' ? x : MOVES[x][0])}${i === 3 ? ' (rare)' : ''}${typeof x === 'string' ? ' <small>not scored</small>' : ''}</span></label>`).join('');
+  if ($('eggs').dataset.of !== eggHtml) { $('eggs').innerHTML = eggHtml; $('eggs').dataset.of = eggHtml; }
+  for (const el of document.querySelectorAll('#eggs input')) el.checked = !el.disabled && hasEgg(C.m, +el.dataset.egg);
   for (const el of document.querySelectorAll('#src .chip')) el.setAttribute('aria-pressed', S.src.includes(el.dataset.t));
   const abl = C.m ? [...new Set(C.m.a.filter(Boolean))] : ATK_ABILITIES;
   $('ab').innerHTML = ['<option value="">No ability</option>', ...abl.map(a => `<option>${esc(a)}</option>`)].join('');
@@ -1883,6 +1903,13 @@ function init() {
   $('src').innerHTML = SOURCES.map(([k, l]) => `<button class="chip" data-t="${k}" style="--c:var(--red)" aria-pressed="false">${l}</button>`).join('');
   $('monlist').innerHTML = mons.map(m => `<option value="${esc(m.n)}">`).join('');
   const tog = (arr, v) => arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v];
+  $('eggs').addEventListener('change', e => {
+    const m = byName.get(key(S.mon || '')), i = +e.target.dataset.egg;
+    if (!m || !(i >= 0)) return;
+    S.eggs = {...S.eggs, [m.er]: tog(S.eggs[m.er] || [], i)};
+    if (!S.eggs[m.er].length) delete S.eggs[m.er];
+    render();
+  });
   $('src').addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return; S.src = tog(S.src, c.dataset.t); render(); });
   $('rank').addEventListener('click', e => {
     const a = e.target.closest('[data-add]');

@@ -359,7 +359,7 @@ def form_attrs(txt):
         wt=float(field(txt, 'weight') or 0))
 
 
-SRC_ORDER = {'L': 0, 'T': 1, 'E': 2, 'R': 3}
+SRC_ORDER = {'L': 0, 'T': 1, 'E': 2}
 move_ids = [m for m in moves]
 move_index = {m: i for i, m in enumerate(move_ids)}
 mons, seen = [], set()
@@ -405,12 +405,15 @@ for sid, d in species.items():
         for mid in tms_of(sid, fk):
             add(mid, 'T')
         for i, mid in enumerate(eggs):
-            add(mid, 'R' if i == 3 else 'E')
+            add(mid, 'E', i + 1)
         fname = fi[1] if fi else ''
         label = sname if not fname or fk == '' or fname.lower() == 'normal' else f'{sname} ({fname})'
         mons.append(dict(
             n=label, id=sid, t=attrs['types'], a=attrs['abilities'], p=passive, at=attrs['atk'], sa=attrs['spa'], df=attrs['df'], sp=attrs['spd'], hp=attrs['hp'], sd=attrs['sdf'],
-            wt=attrs['wt'] or base['wt'], fe=0 if d['evos'] else 1,
+            # Its four egg moves (the 4th is the rare one): a move's index, or its name if the planner doesn't use it. er: the
+            # starter they come from, which its whole family shares
+            e=[move_index[x] if x in move_index else names['move'].get(camel(x), {}).get('name') or x.replace('_', ' ').title() for x in eggs],
+            er=d['starter'] or root_of(sid), wt=attrs['wt'] or base['wt'], fe=0 if d['evos'] else 1,
             l=[[move_index[m], s + (str(lv) if lv else '')] for m, (s, lv) in sorted(learn.items(), key=lambda x: move_index[x[0]])]))
 
 # Regional forms share their English name with the original; label any leftover clash by its id.
