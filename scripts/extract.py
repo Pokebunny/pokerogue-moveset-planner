@@ -108,9 +108,9 @@ NOMINAL = {'LOW_KICK': 60, 'GRASS_KNOT': 60, 'HEAVY_SLAM': 60, 'HEAT_CRASH': 60,
            'ELECTRO_BALL': 60, 'RETURN': 102, 'CRUSH_GRIP': 100, 'WRING_OUT': 100, 'HARD_PRESS': 85,
            'MAGNITUDE': 70, 'PUNISHMENT': 60}
 # work only under conditions a coverage slot can't count on, or change type unpredictably
-SKIP = {'FAKE_OUT', 'FIRST_IMPRESSION', 'DREAM_EATER', 'BELCH', 'LAST_RESORT', 'SYNCHRONOISE', 'SPIT_UP',
+SKIP = {'DREAM_EATER', 'BELCH', 'LAST_RESORT', 'SYNCHRONOISE', 'SPIT_UP',
         'STEEL_ROLLER', 'SNORE', 'FOCUS_PUNCH', 'HIDDEN_POWER', 'NATURAL_GIFT', 'REVELATION_DANCE',
-        'FRUSTRATION', 'SHELL_TRAP', 'FOUL_PLAY', 'BEAT_UP', 'FLING', 'PRESENT', 'BIDE', 'UPPER_HAND'}
+        'FRUSTRATION', 'SHELL_TRAP', 'BEAT_UP', 'FLING', 'PRESENT', 'BIDE', 'UPPER_HAND'}
 HITS = {'TWO': 2, 'THREE': 3, 'TEN': 10}
 REGIONAL = {'ALOLA': 'Alolan', 'GALAR': 'Galarian', 'HISUI': 'Hisuian', 'PALDEA': 'Paldean'}
 STAT_CODE = {'ATK': 'a', 'SPATK': 's', 'DEF': 'd', 'SPDEF': 'f', 'SPD': 'e'}
@@ -164,6 +164,7 @@ for a, b in zip(starts, starts[1:]):
                       ('V', '.attr(TurnDamagedDoublePowerAttr)'), ('Y', '.attr(DefDefAttr)'),
                       ('W', '.attr(ShellSideArmCategoryAttr)'), ('k', 'BattlerTagType.RECEIVE_DOUBLE_DAMAGE'),
                       ('t', 'AddArenaTagAttr, ArenaTagType.REFLECT'), ('l', 'AddArenaTagAttr, ArenaTagType.LIGHT_SCREEN'),
+                      ('2', 'new FirstMoveCondition()'), ('3', '.attr(TargetAtkUserAtkAttr)'),
                       ('O', 'PositiveStatStagePowerAttr'), ('a', acc < 0)):
         if pat is True or (isinstance(pat, str) and pat in chunk):
             fl += flag

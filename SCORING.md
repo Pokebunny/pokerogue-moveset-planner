@@ -267,6 +267,8 @@ One-hit-KO moves are left out: bosses and higher-level targets are immune.
 | Collision Course, Electro Drift | ×1.33 on super-effective hits |
 | Psyshock, Psystrike, Secret Sword | ×1.05 across a pool; against one target, its real Defense |
 | Photon Geyser, Tera Blast, Shell Side Arm | Whichever attack stat is higher after boosts (a tie goes special) |
+| Foul Play | The target's Attack against yours, by level and IVs at five points of a run; your own boosts don't help |
+| First Impression, Fake Out | Used once to open a fight, then your best attack, where that beats attacking throughout. Works on every wild Pokémon, but only the first of a trainer's, and not where a setup, weather or hazard move takes the first turn. Fake Out's flinch also stops a hit |
 | Avalanche, Revenge | Doubled three times in four (the target usually hits first) |
 | Bolt Beak, Fishious Rend | Doubled by your chance of moving first |
 | Moves hitting both foes | ×1.05 (×0.95 if they also hit your partner) |
