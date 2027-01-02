@@ -10,7 +10,7 @@ function load() {
   if (cut < 0 || a < 0 || b < 0) throw new Error('app.js has changed shape: update load() in scripts/load.js');
   const data = fs.readFileSync(path.join(ROOT, 'data/pokerogue.json'), 'utf8');
   return new Function('localStorage', 'document', 'DATA', src.slice(0, cut) + '\nlet D = JSON.parse(DATA);\n' + tail.slice(a, b)
-    + '\nreturn {S, DEF, D, mons, setMon, compute, barsDown};}')({getItem: () => null, setItem() {}}, {getElementById: () => ({})}, data);
+    + '\nreturn {S, DEF, D, mons, setMon, compute, barsDown, readSave};}')({getItem: () => null, setItem() {}}, {getElementById: () => ({})}, data);
 }
 
 const POOLS = ['fe', 'tough', 'one', 'all'], TERAS = ['', 'Fire', '', 'Water', 'Fairy', '', 'Ground'];

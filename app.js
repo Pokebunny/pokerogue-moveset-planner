@@ -131,6 +131,60 @@ if (!['fe', 'all', 'tough', 'one'].includes(S.pool)) S.pool = 'fe';
 const save = () => { try { localStorage.setItem('stabcov2', JSON.stringify(S)); } catch (e) {} };
 let sel = null;
 
+// Your own Pokémon, from a save exported from the game: by starter, its IVs (iv: HP, Atk, Def, Sp. Atk, Sp. Def, Speed),
+// egg moves (em), abilities (a) and passive (p) as bits, and natures (n: bit 1 + its place in NATURE_IDS). Kept in this browser only
+let MINE = null;
+try { MINE = JSON.parse(localStorage.getItem('stabcov2-save') || 'null'); } catch (e) {}
+const mineOf = m => MINE && MINE.by[m.er] || null;
+const NATURE_IDS = ['Hardy', 'Lonely', 'Brave', 'Adamant', 'Naughty', 'Bold', 'Docile', 'Relaxed', 'Impish', 'Lax', 'Timid', 'Hasty', 'Serious', 'Jolly',
+  'Naive', 'Modest', 'Mild', 'Quiet', 'Bashful', 'Rash', 'Calm', 'Gentle', 'Sassy', 'Careful', 'Quirky'];
+const NO_CHANGE = ['Hardy', 'Docile', 'Serious', 'Bashful', 'Quirky'];
+// Whether you have it unlocked; without a save, or for a Pokémon that isn't in it, everything is
+const hasNature = (m, n) => { const o = mineOf(m); return !o || (n === 'Hardy' ? NO_CHANGE : [n]).some(x => o.n >> NATURE_IDS.indexOf(x) + 1 & 1); };
+// A family shares its ability slots. Where a Pokémon has nothing in a slot, it gets its first ability
+const hasAbility = (m, ab) => { const o = mineOf(m); return !o || [0, 1, 2].some(k => o.a >> k & 1 && (m.a[k] || m.a[0]) === ab); };
+// The ability and passive a Pokémon starts with here: the first you have
+const useMine = m => { const o = mineOf(m); if (o) { S.ab = m.a.find(a => a && hasAbility(m, a)) || m.a.find(Boolean) || ''; S.pas = !!(o.p & 1) && !!m.p; } };
+
+// Saves are AES-encrypted text with a passphrase that's in the game's public source: the salt is in the file, and the
+// key comes from hashing the two with MD5, which browsers don't offer
+function md5(bytes) {
+  const n = bytes.length, M = new Uint8Array((n + 72 >> 6) * 64), v = new DataView(M.buffer), rot = (x, c) => x << c | x >>> 32 - c;
+  const R = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+  M.set(bytes); M[n] = 128; v.setUint32(M.length - 8, n * 8, true);
+  let h = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476];
+  for (let o = 0; o < M.length; o += 64) {
+    let [a, b, c, d] = h;
+    for (let i = 0; i < 64; i++) {
+      const q = i >> 4, f = [b & c | ~b & d, d & b | ~d & c, b ^ c ^ d, c ^ (b | ~d)][q], g = [i, 5 * i + 1, 3 * i + 5, 7 * i][q] % 16;
+      const x = a + f + Math.floor(Math.abs(Math.sin(i + 1)) * 2 ** 32) + v.getUint32(o + g * 4, true) | 0;
+      [a, d, c, b] = [d, c, b, b + rot(x, R[q * 4 + i % 4]) | 0];
+    }
+    h = [h[0] + a | 0, h[1] + b | 0, h[2] + c | 0, h[3] + d | 0];
+  }
+  const out = new DataView(new ArrayBuffer(16));
+  h.forEach((x, i) => out.setInt32(i * 4, x, true));
+  return new Uint8Array(out.buffer);
+}
+async function readSave(text) {
+  const raw = Uint8Array.from(atob(text.trim()), c => c.charCodeAt(0)), pass = new TextEncoder().encode('x0i2O7WRiANTqPmZ'), made = [];
+  while (made.length < 48) made.push(...md5(new Uint8Array([...made.slice(-16), ...pass, ...raw.slice(8, 16)])));
+  const aes = await crypto.subtle.importKey('raw', new Uint8Array(made.slice(0, 32)), 'AES-CBC', false, ['decrypt']);
+  const s = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name: 'AES-CBC', iv: new Uint8Array(made.slice(32, 48))}, aes, raw.slice(16))));
+  if (s.party) throw new Error('That\'s a saved run. Use Export Data, which has your whole collection.');
+  if (!s.dexData || !s.starterData) throw new Error('That file has no Pokémon data in it.');
+  const by = {};
+  for (const [er, no] of Object.entries(D.starters)) {
+    // Exports shorten the field names
+    const d = s.dexData[no], t = s.starterData[no], get = (o, long, short) => o[long] ?? o[short];
+    if (!d || !t || !+get(d, 'caughtAttr', '$ca')) continue;
+    const iv = get(d, 'ivs', '$i');
+    by[er] = {iv: Array.isArray(iv) && iv.length === 6 ? iv.map(x => Math.max(0, Math.min(31, +x || 0))) : Array(6).fill(MY_IV), em: +get(t, 'eggMoves', '$em') || 0,
+      a: +get(t, 'abilityAttr', '$a') || 1, p: +get(t, 'passiveAttr', '$pa') || 0, n: +get(d, 'natureAttr', '$na') || 0};
+  }
+  return {date: +s.timestamp || 0, by};
+}
+
 function mkMove(i, src) {
   const [name, ti, cat, power, acc, hits, fl, recoil, sc, mch, pri, drain, sts, wx, heal, weather] = MOVES[i], is = {};
   for (const c of fl) is[FLAGS[c]] = true;
@@ -336,11 +390,13 @@ function ctx() {
   // Nature: the one picked, else the best plan's (see plans). Until that's worked out, a guess by the higher attack
   const natDef = planNature() || (m.at * atMul === m.sa ? 'Hardy' : m.at * atMul > m.sa ? 'Adamant' : 'Modest'), nature = NATURES[S.nature] ? S.nature : natDef;
   const nm = k => NATURES[nature][0] === k ? 1.1 : NATURES[nature][1] === k ? 0.9 : 1;
-  const at = m.at * nm('at') * atMul, sa = m.sa * nm('sa');
-  const df = m.df * nm('df') * (orb && A.has('Marvel Scale') ? 1.5 : 1), sd = m.sd * nm('sd');
+  // Two IVs are worth a point of base stat, so your own count as a change to those
+  const o = mineOf(m), [hpB, atB, dfB, saB, sdB, spB] = ['hp', 'at', 'df', 'sa', 'sd', 'sp'].map((k, i) => Math.max(1, m[k] + (o && m.hp > 1 ? (o.iv[i] - MY_IV) / 2 : 0)));
+  const at = atB * nm('at') * atMul, sa = saB * nm('sa');
+  const df = dfB * nm('df') * (orb && A.has('Marvel Scale') ? 1.5 : 1), sd = sdB * nm('sd');
   // Bulk against the median: damage taken from physical hits is divided by pb, and from special hits by sb. hb: against
   // an even mix of the two
-  let pb = bulk100(m.hp, df, df) / MED_HB, sb = bulk100(m.hp, sd, sd) / MED_HB, hb = 2 / (1 / pb + 1 / sb);
+  let pb = bulk100(hpB, df, df) / MED_HB, sb = bulk100(hpB, sd, sd) / MED_HB, hb = 2 / (1 / pb + 1 / sb);
   // The damage formula against these targets: sets HITS, which the timeline and the rest use
   const R = rowsFor(), W = R.reduce((t, r) => t + r.w, 0), top = Math.max(at, sa), strikes = lensStrikes({A}), bat = fights().map(k => battleStats(k, top, R, W, strikes));
   HITS = Object.fromEntries(fights().map((k, i) => [k, bat[i].hits]));
@@ -350,7 +406,7 @@ function ctx() {
   lifeRule = [...A].map(a => FULL_HP_AB[a]).find(Boolean) || '';
   const less = damageTaken(m, A, hb, chip, R).map(x => Math.max(0.05, x));
   pb /= less[0]; sb /= less[1]; hb = 2 / (1 / pb + 1 / sb);
-  const sps = fights().map(k => speedAgainst(k, m.sp, nm('sp'))), sp = sps.reduce((a, b) => a + b) / sps.length, TLs = fights().map(k => timeline(k, hb, chip)), mean = g => TLs.reduce((t, x) => t + g(x), 0) / TLs.length;
+  const sps = fights().map(k => speedAgainst(k, spB, nm('sp'))), sp = sps.reduce((a, b) => a + b) / sps.length, TLs = fights().map(k => timeline(k, hb, chip)), mean = g => TLs.reduce((t, x) => t + g(x), 0) / TLs.length;
   // TL: averaged over the kinds of fight
   const TL = {T: mean(x => x.T), before: mean(x => x.before), share: d => mean(x => x.share(d)),
     odds: Array.from({length: Math.max(...TLs.map(x => x.odds.length))}, (_, t) => mean(x => x.odds[t] || 0))}, T = TL.T;
@@ -358,7 +414,7 @@ function ctx() {
   const memo = {};
   const firstGain = st => memo[st] ??= R.reduce((t, r) => t + r.w * (firstOf(sps, r.m.sp, st) - firstOf(sps, r.m.sp)), 0) / W;
   // Weather from the ability or passive; Protosynthesis raises the highest stat in sun
-  const wxAb = [...A].find(a => WEATHER_AB[a]) || '', nat = {at, df, sa, sd, sp: m.sp * nm('sp')};
+  const wxAb = [...A].find(a => WEATHER_AB[a]) || '', nat = {at, df, sa, sd, sp: spB * nm('sp')};
   const proto = Object.keys(nat).reduce((a, b) => nat[b] > nat[a] ? b : a);
   const abSt = abilityStages(m, A, proto, TL, hitsPer(), R, W, sps);
   // Terrain from the ability or passive, set the same way as weather. fld: the field your abilities give, as a
@@ -1807,15 +1863,19 @@ const mvTag = m => tag(m.shown || m.type, m.name);
 function renderControls(C, R) {
   $('mon').value = S.mon || '';
   $('monnote').textContent = `${C.m.t.join(' / ')} · Atk ${C.m.at} · Sp. Atk ${C.m.sa} · Speed ${C.m.sp}${C.m.p ? ' · Passive: ' + C.m.p : ''}${C.wx ? ` · ${C.wxAb} sets ${WEATHER_NAME[C.wx]} (counted on ${Math.round(C.wxU * 100)}% of attacks)` : ''}${C.tr ? ` · ${C.trAb} sets ${TERRAIN_NAME[C.tr]} (counted on ${Math.round(C.fldU * 100)}% of attacks${C.gnd ? '' : "; you aren't grounded, so only its effects on targets and your abilities count"})` : ''}${abStNote(C)}`;
+  const own = mineOf(C.m);
+  $('minenote').textContent = !MINE ? '' : own ? `Your save's IVs: ${own.iv.map((v, i) => `${v} ${['HP', 'Atk', 'Def', 'Sp. Atk', 'Sp. Def', 'Speed'][i]}`).join(', ')}.`
+    : 'You haven\'t caught this one in your save, so everything counts as unlocked.';
+  $('minehow').hidden = !!MINE; $('mineoff').hidden = !MINE; $('minepick').textContent = MINE ? 'Load a newer save' : 'Load your PokeRogue save';
   $('eggbox').hidden = !C.m.e.length;
   const eggs = C.m.e, eggHtml = eggs.map((x, i) => `<label class="cb"><input type="checkbox" data-egg="${i}"${typeof x === 'string' ? ' disabled' : ''}><span>${esc(typeof x === 'string' ? x : MOVES[x][0])}${i === 3 ? ' (rare)' : ''}${typeof x === 'string' ? ' <small>not scored</small>' : ''}</span></label>`).join('');
   if ($('eggs').dataset.of !== eggHtml) { $('eggs').innerHTML = eggHtml; $('eggs').dataset.of = eggHtml; }
   for (const el of document.querySelectorAll('#eggs input')) el.checked = !el.disabled && hasEgg(C.m, +el.dataset.egg);
   for (const el of document.querySelectorAll('#src .chip')) el.setAttribute('aria-pressed', S.src.includes(el.dataset.t));
   const abl = [...new Set(C.m.a.filter(Boolean))];
-  $('ab').innerHTML = ['<option value="">No ability</option>', ...abl.map(a => `<option>${esc(a)}</option>`)].join('');
+  $('ab').innerHTML = ['<option value="">No ability</option>', ...abl.map(a => `<option value="${esc(a)}">${esc(a)}${hasAbility(C.m, a) ? '' : ' (not unlocked)'}</option>`)].join('');
   $('ab').value = abl.includes(S.ab) ? S.ab : '';
-  $('nature').innerHTML = [`<option value="">${esc(natLabel(C.natDef))}, the default</option>`, ...Object.keys(NATURES).map(n => `<option value="${n}">${esc(natLabel(n))}</option>`)].join('');
+  $('nature').innerHTML = [`<option value="">${esc(natLabel(C.natDef))}, the default</option>`, ...Object.keys(NATURES).map(n => `<option value="${n}">${esc(natLabel(n))}${hasNature(C.m, n) ? '' : ', not unlocked'}</option>`)].join('');
   $('nature').value = NATURES[S.nature] ? S.nature : '';
   $('pas').checked = S.pas; $('pas').disabled = !C.m.p;
   $('paslbl').textContent = C.m.p ? `Passive unlocked (${C.m.p})` : 'Passive unlocked';
@@ -1894,7 +1954,10 @@ function plans() {
       } else {
         for (const p of out) {
           S.cat = p.cat;
-          const tried = [[p.nature, p.abs], ...PLAN_NATURES[p.cat].filter(x => x !== p.nature).map(x => { S.nature = x; return [x, compute(p.set).abs]; })].sort((a, b) => b[1] - a[1]);
+          // With a save, only natures you have: if any of the usual ones is missing, all of yours are tried
+          const m = C.m, usual = [p.nature, ...PLAN_NATURES[p.cat].filter(x => x !== p.nature)], own = Object.keys(NATURES).filter(x => hasNature(m, x));
+          const names = usual.every(x => hasNature(m, x)) || !own.length ? usual : own;
+          const tried = names.map(x => { S.nature = x; return [x, compute(p.set).abs]; }).sort((a, b) => b[1] - a[1]);
           [p.nature, p.abs] = tried[0];
           p.near = tried.slice(1).filter(x => x[1] > p.abs + Math.log2(0.995)).map(x => x[0]);
         }
@@ -1971,6 +2034,7 @@ function setMon(name) {
   const m = byName.get(key(name));
   if (!m || m.n === S.mon) return false;
   S.mon = m.n; S.stab = [...m.t]; S.pin = []; S.keep = null; S.ab = m.a.find(Boolean) || ''; S.nature = ''; S.cat = 'auto'; S.tera = '';
+  useMine(m);
   return true;
 }
 
@@ -1987,6 +2051,26 @@ function init() {
     if (!S.eggs[m.er].length) delete S.eggs[m.er];
     render();
   });
+  // Loading a save ticks the egg moves you have. Everything can still be changed by hand
+  const mineNow = (save, eggs) => {
+    MINE = save; S.eggs = eggs; S.nature = ''; S.cat = 'auto'; planKey = '';
+    try { if (save) localStorage.setItem('stabcov2-save', JSON.stringify(save)); else localStorage.removeItem('stabcov2-save'); } catch (e) {}
+    const m = byName.get(key(S.mon || ''));
+    if (m) useMine(m);
+    $('mineerr').textContent = '';
+    render();
+  };
+  $('minepick').addEventListener('click', () => $('minefile').click());
+  $('minefile').addEventListener('change', async e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      const s = await readSave(await f.text());
+      mineNow(s, Object.fromEntries(Object.entries(s.by).map(([er, o]) => [er, [0, 1, 2, 3].filter(i => !(o.em >> i & 1))]).filter(x => x[1].length)));
+    } catch (x) { $('mineerr').textContent = /^That/.test(x.message) ? x.message : 'Couldn\'t read that file. It should be the .prsv file from Export Data.'; }
+    e.target.value = '';
+  });
+  $('mineoff').addEventListener('click', () => { S.pas = false; mineNow(null, {}); });
   $('src').addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return; S.src = tog(S.src, c.dataset.t); render(); });
   $('rank').addEventListener('click', e => {
     const a = e.target.closest('[data-add]');

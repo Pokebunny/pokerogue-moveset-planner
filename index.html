@@ -107,6 +107,11 @@ footer a{color:inherit}
 <input id="mon" list="monlist" placeholder="Type a name, e.g. Garchomp" autocomplete="off">
 <datalist id="monlist"></datalist>
 <p class="note" id="monnote" style="margin:6px 0 0"></p>
+<p class="note" id="minenote" style="margin:6px 0 0"></p>
+<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px"><button class="btn" id="minepick" type="button">Load your PokeRogue save</button><button class="btn" id="mineoff" type="button" hidden>Remove save</button></div>
+<input type="file" id="minefile" accept=".prsv" aria-label="PokeRogue save file" hidden>
+<p class="note" id="minehow" style="margin:6px 0 0">Uses your own IVs, egg moves, abilities, passives and natures. In the game's menu, pick Manage Data, then Export Data. The file is read in your browser and never uploaded.</p>
+<p class="note" id="mineerr" role="alert" style="margin:6px 0 0"></p>
 </div>
 <div>
 <span class="f">Moveset</span>

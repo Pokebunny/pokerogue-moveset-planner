@@ -59,7 +59,7 @@ Pokémon's attacking stat against every target:
   experience rules: a Pokémon getting a third of the team's experience, with
   the Exp. Charms every run gives and nothing else. Later on you're back at the
   cap two or three waves after it rises.
-- Your IVs count as 28. Eggs keep the better of two rolls and the game keeps
+- Your IVs count as 28, unless you [load your save](#your-own-save). Eggs keep the better of two rolls and the game keeps
   your best IV of each species, which averages 28 after five eggs. Wild
   Pokémon's IVs are random, and trainers' rise with the wave.
 - With hits as strong as a best set's, measured over 69 Pokémon.
@@ -620,6 +620,22 @@ While holding one:
 Guts with Comatose is always on, orb or not (Facade isn't: it needs a real
 status). Quick Feet isn't included: in PokeRogue it only works while paralyzed. Being
 statused also blocks other statuses; that isn't counted.
+
+## Your own save
+
+Load the file from the game's Manage Data > Export Data, and each Pokémon uses
+what its family has in it. It's read in your browser, which keeps only the parts
+below, and nothing is uploaded.
+
+| From the save | What it does |
+|---|---|
+| IVs | Used in place of 28; 2 IVs are worth 1 point of base stat |
+| Egg moves | Ticks the ones you have |
+| Abilities, passive | Starts on the first ability you have, and the passive if it's unlocked; the others are marked |
+| Natures | The default is the best one you have |
+
+You can still change any of it by hand. Pokémon you haven't caught count as
+having everything.
 
 ## Natures and physical, special or mixed
 

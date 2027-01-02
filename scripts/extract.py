@@ -494,10 +494,16 @@ def wild_stretch():
     return [round(x / n, 3) for x in waves if x]
 
 
+# Starters' species numbers, which saves go by. An entry without a number is one more than the last
+species_no, last = {}, 0
+enum = re.sub(r'/\*.*?\*/', '', (SRC / 'enums/species-id.ts').read_text(encoding='utf8'), flags=re.S)
+for m in re.finditer(r'^\s*([A-Z]\w*)\s*(?:=\s*(\d+))?\s*,', enum, re.M):
+    last = species_no[m.group(1)] = int(m.group(2)) if m.group(2) else last + 1
+
 OUT.parent.mkdir(parents=True, exist_ok=True)
 rev = subprocess.run(['git', '-C', str(ROOT), 'log', '-1', '--format=%h %cs'], capture_output=True, text=True).stdout.split()
 data = dict(source=dict(commit=rev[0], date=rev[1]) if len(rev) == 2 else {}, types=TYPES, chart=chart, moves=[moves[m] for m in move_ids], tmTier={move_index[k]: v for k, v in tm_tier.items() if k in move_index},
-            wildWaves=wild_stretch(), mons=mons)
+            wildWaves=wild_stretch(), starters={m['er']: species_no[m['er']] for m in mons}, mons=mons)
 OUT.write_text(json.dumps(data, separators=(',', ':'), ensure_ascii=False))
 print(f'{len(moves)} moves, {len(mons)} Pokémon/forms ({sum(m["fe"] for m in mons)} fully evolved), '
       f'{sum(1 for m in mons if m["b"] & 1)} E4/champion, {sum(1 for m in mons if m["b"] & 2)} gym, '

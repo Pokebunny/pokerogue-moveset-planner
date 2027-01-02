@@ -48,7 +48,7 @@ python3 scripts/extract.py ../pokerogue ../locales data/pokerogue.json
 ## Checking a scoring change
 
 `scripts/check.js` checks what must hold whatever the scoring is tuned to: the data
-is complete, boss health bars follow the game's rule, every option works, a
+is complete, boss health bars follow the game's rule, a save from the game loads, every option works, a
 better move or boost never scores worse, and the page loads without errors. It
 takes about a minute, and needs Node 18.2+ and Chrome or Edge but no packages. GitHub runs it on every push to
 `main`, and the weekly data update only goes live if it passes.

@@ -1,8 +1,8 @@
 // Sanity checks: things that must hold whatever the scoring is tuned to. Exits with 1 if any fails.
 //   node scripts/check.js          everything (about a minute)
-//   node scripts/check.js data     one part: data, bars, options, better or page
+//   node scripts/check.js data     one part: data, bars, save, options, better or page
 // The page check needs Chrome or Edge; set CHROME to its path if it isn't found.
-const fs = require('fs'), os = require('os'), path = require('path'), http = require('http');
+const fs = require('fs'), crypto = require('crypto'), os = require('os'), path = require('path'), http = require('http');
 const {spawn} = require('child_process');
 const {Worker, isMainThread, parentPort} = require('worker_threads');
 const {ROOT, load, settings, bestSet} = require('./load');
@@ -38,6 +38,26 @@ function checkData({D, mons}) {
   const abilities = new Set(mons.flatMap(m => [...m.a, m.p])), types = new Set(D.types);
   for (const a of all(/\b(?:A|abs)\.(?:has|includes)\('([^']+)'\)/g)) need(abilities.has(a) || types.has(a), `app.js uses the ability ${a}, which no Pokémon has`);
   for (const n of all(/\.name === '([^']+)'/g)) need(names.includes(n), `app.js uses the move ${n}, which isn't in the data`);
+  need(mons.every(m => D.starters[m.er] > 0) && D.starters.BULBASAUR === 1 && D.starters.ALOLA_RATTATA === 2019, 'species numbers are missing or wrong, so saves would load onto the wrong Pokémon');
+  return bad;
+}
+
+// ---- Loading a save: a made-up one, encrypted the way the game's export is ----
+function lockSave(data) {
+  const salt = crypto.randomBytes(8), pass = Buffer.from('x0i2O7WRiANTqPmZ');
+  let key = Buffer.alloc(0), last = Buffer.alloc(0);
+  while (key.length < 48) { last = crypto.createHash('md5').update(Buffer.concat([last, pass, salt])).digest(); key = Buffer.concat([key, last]); }
+  const c = crypto.createCipheriv('aes-256-cbc', key.subarray(0, 32), key.subarray(32, 48));
+  return Buffer.concat([Buffer.from('Salted__'), salt, c.update(JSON.stringify(data), 'utf8'), c.final()]).toString('base64');
+}
+// Gible's family (Garchomp): egg moves 1 and 3, only the hidden ability, the passive, and Jolly as the one nature
+const madeUp = D => ({timestamp: 1, dexData: {[D.starters.GIBLE]: {$ca: '5', $na: 1 << 14, $i: [1, 2, 3, 4, 5, 6]}, [D.starters.RIOLU]: {$ca: '0', $na: 2, $i: [0, 0, 0, 0, 0, 0]}},
+  starterData: {[D.starters.GIBLE]: {$em: 5, $a: 4, $pa: 1}, [D.starters.RIOLU]: {$em: 0, $a: 0, $pa: 0}}});
+async function checkSave({readSave, D}) {
+  const bad = [], got = JSON.stringify((await readSave(lockSave(madeUp(D)))).by), want = JSON.stringify({GIBLE: {iv: [1, 2, 3, 4, 5, 6], em: 5, a: 4, p: 1, n: 1 << 14}});
+  if (got !== want) bad.push(`read ${got}, expected ${want}`);
+  for (const [what, text] of [['a saved run', lockSave({party: []})], ['another file', 'hello'], ['an unrelated save', lockSave({a: 1})]])
+    if (await readSave(text).then(() => true, () => false)) bad.push(`took ${what} for a save`);
   return bad;
 }
 
@@ -115,7 +135,16 @@ function runTrim(L, i) {
   return set.flatMap(m => { const v = L.compute(set.filter(x => x !== m).map(x => x.key)).abs; return v > all + SLACK ? [`${n} (${pool}): ${set.map(x => x.name).join(', ')} scores better without ${m.name}`] : []; });
 }
 
-const RUN = {option: runOption, pair: runPair, trim: runTrim};
+// With its best set, a nature that raises the stat it attacks with beats one that lowers it
+const NATURED = ['Garchomp', 'Metagross', 'Gengar', 'Magearna (Mega)', 'Chesnaught', 'Golisopod (Mega)', 'Blissey', 'Skeledirge', 'Gyarados', 'Steelix (Mega)'];
+function runNature(L, i) {
+  const n = NATURED[i], m = L.mons.find(x => x.n === n), phys = m.at >= m.sa, [up, down] = phys ? ['Adamant', 'Modest'] : ['Modest', 'Adamant'];
+  START(L, n, {cat: phys ? 'phys' : 'spec', nature: up, pool: ['fe', 'tough'][i % 2]});
+  const set = bestSet(L.compute()), at = x => { L.S.nature = x; return L.compute(set.map(y => y.key)).abs; }, a = at(up), b = at(down);
+  return a > b ? [] : [`${n}: ${set.map(x => x.name).join(', ')} scores ${a.toFixed(3)} with ${up}, and ${b.toFixed(3)} with ${down}`];
+}
+
+const RUN = {option: runOption, pair: runPair, trim: runTrim, nature: runNature};
 function share(jobs) {
   return new Promise(done => {
     const bad = [], workers = Math.max(1, Math.min(jobs.length, os.cpus().length > 4 ? os.cpus().length - 2 : os.cpus().length));
@@ -136,8 +165,8 @@ function findChrome() {
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ...['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'].map(x => `/usr/bin/${x}`)];
   return spots.find(p => p && fs.existsSync(p));
 }
-// Runs in the page: every choice of every option, then another Pokémon
-async function tryPage() {
+// Runs in the page: every choice of every option, then another Pokémon, then a save
+async function tryPage(save) {
   const $ = id => document.getElementById(id), bad = [], wait = ms => new Promise(r => setTimeout(r, ms));
   const until = async f => { for (let k = 0; k < 300; k++) { if (f()) return true; await wait(100); } return false; };
   const look = what => {
@@ -160,9 +189,21 @@ async function tryPage() {
   }
   for (const id of ['pas', 'defpas']) for (let k = 0; k < 2; k++) { $(id).click(); await wait(5); look(id); }
   await pick('Skeledirge');
+  const load = async text => { const d = new DataTransfer(); d.items.add(new File([text], 'a.prsv')); $('minefile').files = d.files; $('minefile').dispatchEvent(new Event('change')); await wait(300); };
+  const ticked = () => [...document.querySelectorAll('#eggs input')].map(x => +x.checked).join('');
+  await pick('Garchomp');
+  await load('not a save');
+  if (!$('mineerr').textContent) bad.push('a bad save file gives no message');
+  await load(save);
+  look('with a save');
+  const at = [ticked(), $('ab').value, $('pas').checked, $('minenote').textContent.includes('1 HP, 2 Atk, 3 Def, 4 Sp. Atk, 5 Sp. Def, 6 Speed')].join();
+  if (at !== '1010,Rough Skin,true,true') bad.push(`a save gives the wrong egg moves, ability, passive or IVs: ${at}`);
+  if (!await until(() => $('nature').options[0].textContent.startsWith('Jolly'))) bad.push(`with only Jolly unlocked, the default nature is ${$('nature').options[0].textContent}`);
+  $('mineoff').click(); await wait(50); look('without the save');
+  if (ticked() !== '1111' || localStorage.getItem('stabcov2-save')) bad.push('removing the save leaves some of it behind');
   return bad;
 }
-async function checkPage() {
+async function checkPage({D}) {
   const exe = findChrome();
   if (!exe) return ['no Chrome or Edge found: set CHROME to its path'];
   const TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json'}, bad = [];
@@ -204,7 +245,7 @@ async function checkPage() {
         if (result.value) break;
         await new Promise(r => setTimeout(r, 100));
       }
-      const r = await send('Runtime.evaluate', {expression: `(${tryPage})()`, awaitPromise: true, returnByValue: true}, sessionId);
+      const r = await send('Runtime.evaluate', {expression: `(${tryPage})(${JSON.stringify(lockSave(madeUp(D)))})`, awaitPromise: true, returnByValue: true}, sessionId);
       if (r.exceptionDetails) bad.push(`the page check broke: ${r.exceptionDetails.exception && r.exceptionDetails.exception.description || r.exceptionDetails.text}`);
       else bad.push(...r.result.value);
     })()]);
@@ -220,7 +261,7 @@ if (!isMainThread) {
   const L = load();
   parentPort.on('message', ([kind, i]) => {
     let bad;
-    try { bad = RUN[kind](L, i); } catch (e) { bad = [`${kind === 'option' ? L.mons[i].n : kind === 'pair' ? PAIRS[i][0] : TRIMMED[i >> 1]} (${kind} check): ${e.message}`]; }
+    try { bad = RUN[kind](L, i); } catch (e) { bad = [`${kind === 'option' ? L.mons[i].n : kind === 'pair' ? PAIRS[i][0] : kind === 'nature' ? NATURED[i] : TRIMMED[i >> 1]} (${kind} check): ${e.message}`]; }
     parentPort.postMessage(bad);
   });
 } else (async () => {
@@ -228,10 +269,11 @@ if (!isMainThread) {
   const PARTS = {
     data: ['The data is complete', () => checkData(L)],
     bars: ['Boss health bars follow the game\'s rule', () => checkBars(L)],
+    save: ['A save from the game loads', () => checkSave(L)],
     // 31 shares no factor with the cycles the settings rotate by, so each choice comes up
     options: ['Every option gives a real score and a legal set', () => share(pick(L.mons.length, 31).map(i => ['option', i]))],
-    better: ['A better move, boost or item never scores worse', () => share([...PAIRS.map((_, i) => ['pair', i]), ...Array.from({length: TRIMMED.length * 2}, (_, i) => ['trim', i])])],
-    page: ['The page loads and every option works', checkPage],
+    better: ['A better move, boost or item never scores worse', () => share([...PAIRS.map((_, i) => ['pair', i]), ...Array.from({length: TRIMMED.length * 2}, (_, i) => ['trim', i]), ...NATURED.map((_, i) => ['nature', i])])],
+    page: ['The page loads and every option works', () => checkPage(L)],
   };
   if (want && !PARTS[want]) { console.error(`Unknown part ${want}. Pick from: ${Object.keys(PARTS).join(', ')}`); process.exit(2); }
   let failed = 0;
