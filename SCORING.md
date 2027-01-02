@@ -139,9 +139,8 @@ takes (above).
 - **Stealth Rock and Spikes** as moves count the same as from an attack (Stone
   Axe), except that they take a turn each stretch, and Spikes is one layer.
 - **Drops to the target's stats** (Lumina Crash) help those later hits.
-- **Hex, Venoshock and the like** double on the later hits if your ability, or
-  another attack you opened with, gave the target the status. That opening hit
-  counts at its own damage and accuracy. A status move first doubles all of them
+- **Hex, Venoshock and the like** double on the later hits if your ability or
+  the move itself gave the target the status. A status move first doubles all of them
   (but not Wake-Up Slap or Smelling Salts, which cure it).
 
 ### Judgment calls
@@ -372,7 +371,7 @@ IVs and natures blur it, so a gap of about 8 points is 3:1.
 | Lock-in then confusion | ×0.6 (×0.8 with Own Tempo) |
 | Contact with Flame Body, Static, Poison Point, Effect Spore | A 30% chance of a status: burn costs physical moves 25%, others 6%; paralysis 12%, poison 6%, sleep 15%. Not if you're immune, already statused by an orb, or gain from it (Guts and the like) |
 | Sappy Seed's Leech Seed | 1/8 of the target's HP on each turn it's still standing, and a third of that heals you (not on Grass types or Magic Guard) |
-| Stealth Rock, Spikes (Stone Axe, Ceaseless Edge) | The chip helps every move against later targets: up for about three-quarters of wild targets (if you set it on the first one, the rest of the wild stretch before the next trainer battle, mystery encounter or new biome) or most of a trainer's team. Hazards last until a trainer battle or new biome, and each Ceaseless Edge hit adds a layer of Spikes, up to 3 (1/8, 1/6, 1/4 of HP), so targets are counted as meeting 1.6 layers in the wild and 2 in a trainer's team. Stealth Rock has one layer |
+| Stealth Rock, Spikes (Stone Axe, Ceaseless Edge) | The chip helps every move against later targets: set on the first, it meets every one after it in the stretch (the rest of a trainer's team, or the wild Pokémon before the next reset; nothing against a single target, which is already in). Each Ceaseless Edge hit adds a layer of Spikes, up to 3 (1/8, 1/6, 1/4 of HP), counted as one for each enemy before. Stealth Rock has one layer |
 | Reflect, Light Screen (Baddy Bad, Glitzy Glow) | See below |
 
 **Screens** set by an attack follow PokeRogue's rules. A screen lasts 5 turns
@@ -583,7 +582,7 @@ While holding one:
 | Flare Boost (burned) | Special moves ×1.5 |
 | Marvel Scale | Defense ×1.5 (bulk) |
 | Burn, without Guts | Physical moves other than Facade halved |
-| Status damage | Burn: 1/16 of your HP a turn. Bad poison: 1/16, 2/16… a turn, starting over each battle (about 1.5 attacks a wild battle, the team's length in a trainer fight). It shortens boosts (above). None with Magic Guard; Poison Heal heals 1/8 a turn instead |
+| Status damage | Burn: 1/16 of your HP a turn. Bad poison: 1/16, 2/16… a turn, starting over each battle, averaged over its attacks (one wild Pokémon, or a whole team), up to the 5 turns it leaves you standing. It shortens boosts (above). None with Magic Guard; Poison Heal heals 1/8 a turn instead |
 
 Guts with Comatose is always on, orb or not (Facade isn't: it needs a real
 status). Quick Feet isn't included: in PokeRogue it only works while paralyzed. Being

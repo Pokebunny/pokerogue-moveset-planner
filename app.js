@@ -455,12 +455,13 @@ function orbOf(m, A) {
   if (A.has('Magic Guard') && can('tox')) return 'tox';
   return can('brn') ? 'brn' : can('tox') ? 'tox' : '';
 }
-// Status damage a turn, as a share of max HP (negative: Poison Heal's 1/8). Bad poison averages over a battle's
-// attacks: about 1.5 against wild targets, the team's length in a trainer fight.
+// Status damage a turn, as a share of max HP (negative: Poison Heal's 1/8). Bad poison takes
+// 1/16, 2/16… and starts over each battle (one wild Pokémon, or a whole team), so it averages over a battle's attacks, up
+// to the 5 turns it leaves you standing.
 function orbChip(orb, A) {
   if (!orb || A.has('Magic Guard')) return 0;
   if (orb === 'tox' && A.has('Poison Heal')) return -1 / 8;
-  return orb === 'brn' ? 1 / 16 : (1 + (S.pool === 'tough' || S.pool === 'one' ? boostWindow() : 1.5)) / 32;
+  return orb === 'brn' ? 1 / 16 : avgFights(k => 1 + Math.min(5, (k === 'wild' ? 1 : enemyCount(k)) * HITS[k])) / 32;
 }
 
 // STAB, as PokeRogue adds it up: +0.5 for your own types, +0.5 more with Adaptability (own types only), and
@@ -886,8 +887,8 @@ const byWeightRatio = {label: 'varies, by how much heavier you are', power: (t, 
 }};
 const byTargetHp = {label: "varies, by the target's HP", power: () => null};
 // Doubled on a target with one of these statuses: Comatose counts as asleep; otherwise the target is statused by an
-// earlier hit, from this move's status chance, your ability's (Toxic Chain) or another attack's in the set (see
-// prep), unless it's immune.
+// earlier hit, from this move's status chance or your ability's (Toxic Chain), unless it's immune. A status move in the
+// set doubles them all (see prep).
 const ifStatused = (label, kinds, comatose) => ({label, times: (e, r, C) => {
   if (comatose && r.abs.includes('Comatose')) return 2;
   const q = Math.min(1, (e.st || []).reduce((t, [ks, c]) => t + c * ks.filter(k => kinds.includes(k) && statusLands(k, e, r, C, r.abs)).length / ks.length, 0));
@@ -1047,7 +1048,8 @@ function enemies(kind) {
   if (kind === 'one') { const t = byName.get(key(S.target)) || byName.get(key(DEF.target)); return bst(t) >= 670 ? [1, 1, 1, 1] : [1, 1, 1]; }
   return D.wildWaves || [1, 0.8, 0.62, 0.48, 0.37, 0.27, 0.19, 0.12, 0.06];
 }
-const boostWindow = () => avgFights(k => enemies(k).reduce((a, b) => a + b) * HITS[k]);
+const enemyCount = kind => enemies(kind).reduce((a, b) => a + b);
+const boostWindow = () => avgFights(k => enemyCount(k) * HITS[k]);
 // Each turn there's a chance you faint or are forced out: 4% plus 8% divided by your bulk (12% at median bulk; 8% to
 // 20%). Status damage from an orb adds to the fainting part as in the HP system; Poison Heal takes off 4%.
 const boostEnd = (hb, chip = 0) => 0.04 + Math.max(0, FAINT * (HIT_HP() * (1 - 0.5 / Math.max(1, hitsPer())) / hb + chip));
@@ -1078,33 +1080,23 @@ const teraShareLabel = () => ({1: 'every attack', 0.5: 'half of attacks'})[teraS
 // One target, or a trainer's team: hazards stay up for most of it, and items are nearly certain
 const catOK = m => m.cat === 2 || S.cat === 'auto' || (S.cat === 'phys' ? m.cat === 0 : m.cat === 1);
 
-// Entry hazards. In PokeRogue they stay up on the enemy side across wild battles until a trainer
-// battle or a new biome, so later targets arrive chipped and every move gains. Uptime is an estimate:
-// about three-quarters of wild targets, most of a trainer's team (hazardTable).
-// Spikes stack: each hit of Ceaseless Edge adds a layer, up to 3 (1/8, 1/6, 1/4 of HP on entry), and the layers
-// last as long as the hazard. Used on each target before them, the targets after the first would meet about 2.1
-// layers in a wild biome stretch (4.4 battles) and 2.3 in a trainer's team; it isn't always used, so they're
-// counted as meeting 1.6 and 2. Stealth Rock has one layer.
+// Entry hazards. In PokeRogue they stay up on the enemy side across wild battles until a trainer battle or a new biome,
+// so later targets arrive chipped and every move gains. Set on the first enemy of a stretch, they meet all the ones
+// after it (see enemies); a single boss is already in. Spikes stack: each hit of Ceaseless Edge adds a layer, up to 3,
+// counted as one for each enemy before.
 const SPIKES_CHIP = [0, 1 / 8, 1 / 6, 1 / 4];
-const spikesChip = L => { const i = Math.min(2, Math.floor(L)); return SPIKES_CHIP[i] + (SPIKES_CHIP[i + 1] - SPIKES_CHIP[i]) * (L - i); };
-const spikesLayers = () => avgFights(k => k === 'wild' ? 1.6 : 2);
 function hazardOf(mv, C) {
   if (C.A.has('Sheer Force') && mv.mch > 0) return '';
   return mv.is.stealthRock ? 'S' : mv.is.spikes ? (mv.cat === 2 ? 'U' : 'T') : '';
 }
 function hazardTable(R) {
-  // Uptime: the share of targets that come in after the hazard is up, if you set it on the first. A trainer's team
-  // of 5.2: 0.8. Wild: (N − 1) / N over the wild stretch before the next reset (N: the same 4.4 a boost gets, from
-  // a random point in it, so the whole stretch is longer and this errs low): 0.77.
-  const N = D.boostWild || 4.4, u = avgFights(k => k === 'wild' ? (N - 1) / N : 0.8), sp = spikesChip(spikesLayers());
-  const chip = (r, h) => {
-    if (r.abs.includes('Magic Guard')) return 0;
-    if (h === 'S') return Math.min(0.5, 0.125 * r.m.t.reduce((p, d) => p * CH[d].Rock, 1));
-    return r.m.t.includes('Flying') || r.abs.includes('Levitate') ? 0 : h === 'U' ? SPIKES_CHIP[1] : sp;
-  };
-  const t = h => Float64Array.from(R, r => (1 / (1 - chip(r, h))) ** u);
-  // U: Spikes itself, used once for one layer
-  return {S: t('S'), T: t('T'), U: t('U')};
+  // What a chip of chip(k) of its HP, on the (k + 1)th enemy, multiplies your damage by: the average over a stretch
+  const gain = chip => 2 ** avgFights(kind => kind === 'one' ? 0 : enemies(kind).reduce((t, p, k) => t - (k && p * Math.log2(1 - chip(k))), 0) / enemyCount(kind));
+  const T = gain(k => SPIKES_CHIP[Math.min(3, k)]), U = gain(() => SPIKES_CHIP[1]), rock = {};
+  const over = (r, g) => r.abs.includes('Magic Guard') ? 1 : g, ground = (r, g) => over(r, r.m.t.includes('Flying') || r.abs.includes('Levitate') ? 1 : g);
+  const rockOn = r => { const x = Math.min(0.5, 0.125 * r.m.t.reduce((p, d) => p * CH[d].Rock, 1)); return rock[x] ??= gain(() => x); };
+  // S: Stealth Rock, T: Spikes from an attack, U: Spikes itself, used once for one layer
+  return {S: Float64Array.from(R, r => over(r, rockOn(r))), T: Float64Array.from(R, r => ground(r, T)), U: Float64Array.from(R, r => ground(r, U))};
 }
 
 // Screens set by an attack (Baddy Bad: Reflect, Glitzy Glow: Light Screen), from PokeRogue's rules: 5 turns
@@ -1199,27 +1191,7 @@ function compute() {
   // weather lasts 5 turns from switch-in; a move's leaves 4 attacks after the turn it takes.
   // The chance attack c, if it hits, statuses target i with one of these kinds
   const statusOdds = (c, kinds) => (c.odds ??= {})[kinds.join()] ??= Float64Array.from(R, r => Math.min(1, (c.m.st || []).reduce((t, [ks, p]) => t + p * ks.filter(k => kinds.includes(k) && statusLands(k, c.m, r, C, r.abs)).length / ks.length, 0)));
-  // Another attack gives the status only if you open with it: that hit does its own damage (accuracy included), and the
-  // H share of hits that follow on the same target are doubled if it landed. Used where that beats this move alone.
-  const withStatuses = (c, atk) => {
-    const kinds = c.rule.kinds, own = statusOdds(c, kinds), rest = atk.filter(o => o !== c && (o.m.st || []).length)
-      .map(o => ({o, q: statusOdds(o, kinds), acc: Math.min(1, accuracyOf(o.m, C) / 100)}));
-    if (!rest.length) return c;
-    const id = rest.map(x => x.o.m.key).sort().join(), kept = c.with ??= new Map();
-    if (kept.has(id)) return kept.get(id);
-    const H = moreHits();
-    const scale = (a, plain) => a && Object.fromEntries(Object.entries(a).map(([w, v]) => [w, {...v, memo: null, y: v.y.map((y, i) => {
-      if (!(y > 0) || (c.rule.comatose && R[i].abs.includes('Comatose'))) return y;
-      const once = y / (2 - (1 - own[i]) ** H);
-      let best = y;
-      for (const {o, q, acc} of rest) best = Math.max(best, (1 - H) * ((plain && o.plain) || o.a)[w].y[i] + H * once * (1 + q[i] * acc));
-      return best;
-    })}]));
-    const out = {...c, raw: c, a: scale(c.a), plain: scale(c.plain, true)};
-    kept.set(id, out);
-    return out;
-  };
-  // Such an attack on a target that already has the status
+  // Hex and the like on a target that already has the status
   const doubled = c => c.twice ??= (() => {
     const own = statusOdds(c, c.rule.kinds), h = moreHits(), up = a => a && Object.fromEntries(Object.entries(a).map(([w, v]) => [w, {...v, memo: null, y: v.y.map((y, i) =>
       c.rule.comatose && R[i].abs.includes('Comatose') ? y : 2 * y / (2 - (1 - own[i]) ** h))}]));
@@ -1228,13 +1200,11 @@ function compute() {
   // F: C with one kind of fight's timeline
   const Fs = C.byFight.map(x => ({...C, ...x, ph: Float64Array.from(R, x.phi), foul: Float64Array.from(R, r => foeAttack(x.kind, r, C.top)),
     // How often it's your first turn of the wave when a target comes in: every wild one, but only a trainer's first
-    fresh: x.kind === 'wild' ? 1 : 1 / enemies(x.kind).reduce((a, b) => a + b),
+    fresh: x.kind === 'wild' ? 1 : 1 / enemyCount(x.kind),
     // The same when a setup, weather or hazard move takes the first turn of the stretch
-    freshAfter: x.kind === 'wild' ? 1 - 1 / enemies(x.kind).reduce((a, b) => a + b) : 0}));
+    freshAfter: x.kind === 'wild' ? 1 - 1 / enemyCount(x.kind) : 0}));
   const prep = (J, F, always) => {
     const sup = J.filter(j => !ci[j]).map(j => all[j]), atk = J.filter(j => ci[j]).map(j => ci[j]);
-    // Hex and the like: another attack in the set may already have given the target the status
-    atk.forEach((c, x) => { if (c.rule) atk[x] = withStatuses(c, atk); });
     const boosts = sup.filter(isBoost), heals = sup.filter(isHeal).map(m => healArr.get(m.key));
     const wm = C.wx ? '' : (boosts.find(m => m.weather) || {}).weather || '';
     // uA: share in your abilities' field; uM: in your weather move's. With a terrain ability as well, the move's
@@ -1255,7 +1225,7 @@ function compute() {
     const am = sup.find(isAil), ail = am ? ailArr.get(am.key) : null, kind = am && !am.is.leechSeed ? am.sts[0][0][0] : '';
     // (not Wake-Up Slap or Smelling Salts, which cure it)
     const doubles = c => c.rule && c.rule.kinds.includes(kind) && !['Wake-Up Slap', 'Smelling Salts'].includes(c.m.name);
-    const after = ail && atk.some(doubles) ? atk.map(c => doubles(c) ? doubled(c.raw || c) : c) : null;
+    const after = ail && atk.some(doubles) ? atk.map(c => doubles(c) ? doubled(c) : c) : null;
     // First Impression and Fake Out open a fight; the other attacks do the rest
     const open = atk.filter(c => c.m.is.opener), rest = atk.filter(c => !c.m.is.opener);
     if (open.length) atk.splice(0, atk.length, ...rest);
@@ -1266,7 +1236,7 @@ function compute() {
   let rows = R.map((_, i) => i), rowsW = W;
   // Your best attack on target i: hit is its power index there, atkOf the attack, used which stat-raising attack it is
   // (-1: another move). Attacks are compared with the HP they cost or save counted in, and a stat-raising one with its
-  // bonus ob (the boost helps later hits) if greedy is off.
+  // bonus ob (the boost helps later hits).
   let used = -1, atkOf = null, hitTurns = 0;
   const stageOn = (c, i, fx) => unaware[i] || c.sk === 6 ? 1 : c.sk === 0 ? fx.ma : c.sk === 1 ? fx.ms : c.sk === 2 ? fx.md : c.sk === 3 ? fx.mh : c.sk === 4 ? fx.ma * (1 + fx.pos) : fx.ms * (1 + fx.pos);
   // Each attack's turns against every target (t, and lt in log₂), and how good a pick it is there (z), for one kind of fight, field and
@@ -1293,7 +1263,7 @@ function compute() {
     }
     return L;
   };
-  const linesOf = (q, P, atk = P.atk) => { let b = -1; return atk.map(c => { const L = lineOf(c, q, P); return {L, b: c.ub ? ++b : -1, ob: c.ub && !P.greedy ? c.ob : 1}; }); };
+  const linesOf = (q, P, atk = P.atk) => { let b = -1; return atk.map(c => { const L = lineOf(c, q, P); return {L, b: c.ub ? ++b : -1, ob: c.ub ? c.ob : 1}; }); };
   const bestHit = (i, lines, F) => {
     let top = 0;
     used = -1; atkOf = null; hitTurns = F.turns(0);
@@ -1306,28 +1276,22 @@ function compute() {
   const stageMults = fx => { fx.ma = atkV(fx.st.a); fx.ms = atkV(fx.st.s); fx.md = atkV(fx.st.d); fx.mh = Math.max(C.at * fx.ma, C.sa * fx.ms) / C.top; };
   // Stages from attacks that raise or lower your own stats (Torch Song, Close Combat). Each use adds to them, so like Moxie they
   // build up: with the attack used on a share u of targets, the average attack has had u × TL.before of them. They add to the boosting move's and your abilities'
-  // stages, and help every hit that uses the stat. Tried both using it only where it hits hardest and using it
-  // a little more for the boost, keeping the better.
+  // stages, and help every hit that uses the stat. It's used a little more than
+  // where it hits hardest, for the boost (ob).
   const buildUp = P => {
-    let best = null, bv = -Infinity;
-    for (const greedy of [false, true]) {
-      const t = {...P, greedy}, u = P.ups.map(() => 0);
-      for (const q of P.parts) { stageMults(q.fx); const lines = linesOf(q, t); for (const i of rows) { bestHit(i, lines, P.F); if (used >= 0) u[used] += q.p * R[i].w / rowsW; } }
-      const up = k => u.reduce((s, x, b) => s + x * P.ups[b].ub[k], 0);
-      t.parts = P.parts.map(q => {
-        const m = P.F.TL.before, st = {...q.fx.st}, dm = [...q.fx.dm];
-        let pos = q.fx.pos;
-        for (const k in st) {
-          const v = clampStage(st[k] + up(k) * m);
-          if (k === 'd' || k === 'f') dm[k === 'd' ? 0 : 1] *= stageMult(st[k]) / stageMult(v);
-          pos += Math.max(0, v) - Math.max(0, st[k]); st[k] = v;
-        }
-        return {...q, fx: {...q.fx, st, pos, dm}};
-      });
-      const v = total(t);
-      if (v > bv) { bv = v; best = t; }
-    }
-    return best;
+    const u = P.ups.map(() => 0);
+    for (const q of P.parts) { stageMults(q.fx); const lines = linesOf(q, P); for (const i of rows) { bestHit(i, lines, P.F); if (used >= 0) u[used] += q.p * R[i].w / rowsW; } }
+    const up = k => u.reduce((s, x, b) => s + x * P.ups[b].ub[k], 0);
+    return {...P, parts: P.parts.map(q => {
+      const m = P.F.TL.before, st = {...q.fx.st}, dm = [...q.fx.dm];
+      let pos = q.fx.pos;
+      for (const k in st) {
+        const v = clampStage(st[k] + up(k) * m);
+        if (k === 'd' || k === 'f') dm[k === 'd' ? 0 : 1] *= stageMult(st[k]) / stageMult(v);
+        pos += Math.max(0, v) - Math.max(0, st[k]); st[k] = v;
+      }
+      return {...q, fx: {...q.fx, st, pos, dm}};
+    })};
   };
   // Whether you'd get through a target that costs this much HP. If not, status moves and Protect only drag out a fight
   // you lose, so losing HP more slowly there isn't counted. A healing move
@@ -1865,7 +1829,7 @@ function detail(s, R, C, more) {
   const alts = R.singles.filter(like).sort((a, b) => b.g - a.g).slice(0, 6), note = KIND_NOTE[kind], d = R.ci[s.j];
   const others = {'': `Other ${esc(s.c.type)} moves`, heal: 'Other healing moves', boost: 'Other boosting moves'}[kind] || 'Others like it';
   return `<h2>${mvTag(s.c)} adds</h2><p class="note" style="margin:4px 0 0">${esc(moveInfo(s.c))}</p>
-      ${!kind && s.c.hz ? `<p class="note">Includes the ${s.c.hz === 'S' ? 'Stealth Rock' : 'Spikes'} chip on targets that come in after it, which helps all your moves: counted as up ${S.pool === 'one' ? 'most of the time' : S.pool === 'tough' ? 'for most of a trainer\'s team' : 'for about three-quarters of targets'}.</p>` : ''}
+      ${!kind && s.c.hz ? `<p class="note">Includes the ${s.c.hz === 'S' ? 'Stealth Rock' : 'Spikes'} chip on targets that come in after it, which helps all your moves${S.pool === 'one' ? ". A single target is already in, so here it adds nothing" : ''}.</p>` : ''}
       <div class="big"><div><b class="g">${fmt(s.g)}</b>${more}</div>${kind ? '' : `<div><b>${n(s.fix)}</b>walls broken</div><div><b>${n(s.se)}</b>new super-effective</div>`}</div>
       ${kind ? `<p class="note">${typeof note === 'string' ? note : note(s, C)}</p>`
     : `<h3>Walls it breaks</h3>${grpHtml(groups(R, i => R.bm[i] < 1 && d.b[i] >= 1), 6)}<h3>Neutral targets it now hits super effectively</h3>${grpHtml(groups(R, i => R.bm[i] >= 1 && R.bm[i] < 2 && d.b[i] >= 2), 6)}`}
