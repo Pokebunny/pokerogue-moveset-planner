@@ -633,7 +633,9 @@ so the planner:
 This runs on a sample of the targets, then the best sets are compared on all of
 them. Moves you've added yourself always stay in.
 
-The STAB attacks in the best set become your starting moveset. Attacks of the
+The STAB attacks in the best set become your starting moveset. Removing one just
+takes it out of your moveset: nothing replaces it, and the best sets can still
+use it. Attacks of the
 same type that could replace one for under 5% less are listed under it. If the
 set skips one of your STAB types, the page says how much less the best attack
 of that type would do in its place.
