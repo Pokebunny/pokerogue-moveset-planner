@@ -118,9 +118,7 @@ footer a{color:inherit}
 </div>
 </div>
 <div class="opts">
-<div><label class="f" for="mode">Suggest</label>
-<select id="mode"><option value="learn">Moves it can learn</option><option value="any">Any type (generic 80 power)</option></select></div>
-<div id="srcbox"><span class="f">Learned by</span><div class="chips" id="src"></div>
+<div><span class="f">Learned by</span><div class="chips" id="src"></div>
 <div id="eggbox"><span class="f">Egg moves you have</span><div id="eggs"></div></div></div>
 <div><label class="f" for="ab">Your ability</label><select id="ab"></select>
 <label class="cb"><input type="checkbox" id="pas"><span id="paslbl">Passive unlocked</span></label></div>
@@ -128,7 +126,7 @@ footer a{color:inherit}
 <div><label class="f" for="lens">Wide Lens</label>
 <select id="lens"><option value="0">None</option><option value="1">1 (+5 accuracy)</option><option value="2">2 (+10 accuracy)</option><option value="3">3 (+15 accuracy)</option></select></div>
 <div><label class="f" for="pool">Score against</label>
-<select id="pool"><option value="fe">Fully evolved Pokémon</option><option value="all">All Pokémon and forms</option><option value="tough">Tough fights (rivals, evil teams, gyms, Elite Four)</option><option value="combo">Every type combo once</option><option value="one">One Pokémon</option></select></div>
+<select id="pool"><option value="fe">Fully evolved Pokémon</option><option value="all">All Pokémon and forms</option><option value="tough">Tough fights (rivals, evil teams, gyms, Elite Four)</option><option value="one">One Pokémon</option></select></div>
 <div id="tgtbox" hidden><label class="f" for="target">Target</label>
 <input id="target" list="monlist" autocomplete="off" placeholder="Pokémon to beat">
 <p class="note" id="tgtnote"></p></div>
@@ -142,17 +140,9 @@ footer a{color:inherit}
 <p class="note" id="orbnote" style="margin:6px 0 0"></p></div>
 <div><label class="f" for="crit">Crit boosts</label>
 <select id="crit"><option value="0">None</option><option value="1">+1 stage (Scope Lens or Dire Hit)</option><option value="2">+2 stages (both, or a Leek)</option></select></div>
-<div><label class="f" for="cat">Attacks with</label>
-<select id="cat"><option value="auto">Either, weighted by its stats</option><option value="phys">Physical moves only</option><option value="spec">Special moves only</option></select></div>
 <div><label class="f" for="defab">Their abilities</label>
 <select id="defab"><option value="reg">Regular abilities</option><option value="hid">Regular and hidden</option><option value="off">Ignore abilities</option></select>
 <label class="cb"><input type="checkbox" id="defpas">Their passives too</label></div>
-<div><label class="f" for="k">Suggest sets of</label>
-<select id="k"><option value="auto">Fill to 4 moves</option><option value="1">1 move</option><option value="2">2 moves</option><option value="3">3 moves</option></select></div>
-<div><label class="f" for="draw">Move side effects</label>
-<select id="draw"><option value="on">Count recoil, draining, statuses, priority and stat changes</option><option value="off">Ignore them</option></select></div>
-<div id="sigbox"><label class="f" for="sig">Signature moves</label>
-<select id="sig"><option value="off">Leave out</option><option value="on">Freeze-Dry, Thousand Arrows, Flying Press</option></select></div>
 </div>
 </details>
 </div></section>
@@ -169,8 +159,8 @@ footer a{color:inherit}
 </div></section>
 
 <section class="band" style="padding-top:0"><div class="wrap">
-<div class="plan" id="plan" hidden></div>
-<h2 id="setsh">Best full movesets</h2>
+<div class="plan" id="plan"></div>
+<h2>Best full movesets</h2>
 <p class="sub">The sets that knock out the most before you go down, around any moves you've added yourself. A STAB move is only in them if it earns its place. A moveset gets one boosting move (weather moves count) and one healing move at most, so the other slots go to attacks.</p>
 <div class="sets" id="sets"></div>
 </div></section>
@@ -184,7 +174,7 @@ footer a{color:inherit}
 <footer class="band"><div class="wrap note">
 <p><b>How it works.</b> The planner searches for the best full moveset and starts from the STAB moves in it. Every other move is scored on how many more Pokémon your moveset knocks out before yours goes down. That's worked out with PokeRogue's damage formula, in whole turns: damage past a knockout is worth nothing, so coverage and boosts count most on the targets you can't already knock out in one hit.</p>
 <p>Boosting moves are used when that saves more turns than it costs over the battles they last, and healing moves cost a turn to keep you in longer; a moveset gets one of each. Status moves (Spore, Toxic) are used only on targets where they beat attacking right away, one to a moveset. Accuracy, crits, priority, recoil, draining, statuses, your nature, ability and Tera type, and weather you set yourself all adjust the numbers. The physical, special and mixed plans compare full movesets on the same score.</p>
-<p><a href="https://github.com/Pokebunny/pokerogue-moveset-planner/blob/main/SCORING.md">Full details of the scoring</a>. Not modelled: Tera's effect on your defenses, terrain, most held items and biome weather. Data is read from PokeRogue's source code <span id="ver"></span> (<a href="https://github.com/pagefaultgames/pokerogue">pagefaultgames/pokerogue</a>, AGPL-3.0). This is a fan tool, not affiliated with PokeRogue.</p>
+<p><a href="https://github.com/Pokebunny/pokerogue-moveset-planner/blob/main/SCORING.md">Full details of the scoring</a>. Not modelled: Tera's effect on your defenses, terrain moves, most held items and biome weather. Data is read from PokeRogue's source code <span id="ver"></span> (<a href="https://github.com/pagefaultgames/pokerogue">pagefaultgames/pokerogue</a>, AGPL-3.0). This is a fan tool, not affiliated with PokeRogue.</p>
 </div></footer>
 <script src="app.js"></script>
 </body>

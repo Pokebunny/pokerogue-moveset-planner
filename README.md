@@ -25,7 +25,7 @@ Setting up, healing, draining, recoil and priority all count in turns or HP.
 [SCORING.md](SCORING.md) has the details and lists what isn't modelled.
 
 Targets can be every fully evolved Pokémon, every Pokémon and form, the tough
-fights (rivals, evil teams, gym leaders, Elite Four and Champion), each type combo once, or a single
+fights (rivals, evil teams, gym leaders, Elite Four and Champion), or a single
 Pokémon (scored against its real Defense and Sp. Def).
 
 ## Data

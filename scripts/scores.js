@@ -18,14 +18,14 @@ function load() {
     + '\nreturn {S, DEF, mons, setMon, compute};}')({getItem: () => null, setItem() {}}, {getElementById: () => ({})}, data);
 }
 
-const POOLS = ['fe', 'tough', 'one', 'combo', 'all'], TERAS = ['', 'Fire', '', 'Water', 'Fairy', '', 'Ground'];
+const POOLS = ['fe', 'tough', 'one', 'all'], TERAS = ['', 'Fire', '', 'Water', 'Fairy', '', 'Ground'];
 const NATS = ['', 'Modest', 'Adamant', 'Timid', 'Lonely'], CATS = ['auto', 'auto', 'phys', 'spec'], TARGETS = ['Eternatus', 'Garchomp', 'Blissey', 'Toxapex'];
 function settings(m, i, varied) {
   if (!varied) return {ab: m.a.find(Boolean) || ''};
   const abs = m.a.filter(Boolean), at = (list, k) => list[Math.floor(i / k) % list.length];
-  return {ab: abs[i % abs.length] || '', pas: i % 2 === 0, pool: POOLS[i % 5], target: at(TARGETS, 5), tera: TERAS[i % 7], nature: at(NATS, 3),
-    cat: at(CATS, 2), lens: String(i % 4), crit: String(at([0, 0, 1, 2], 4)), draw: i % 11 === 0 ? 'off' : 'on',
-    defab: at(['reg', 'hid', 'off'], 7), defpas: i % 13 === 0, orb: at(['auto', 'none', 'brn', 'tox'], 6), mode: i % 17 === 0 ? 'any' : 'learn', sig: 'on'};
+  return {ab: abs[i % abs.length] || '', pas: i % 2 === 0, pool: POOLS[i % 4], target: at(TARGETS, 5), tera: TERAS[i % 7], nature: at(NATS, 3),
+    cat: at(CATS, 2), lens: String(i % 4), crit: String(at([0, 0, 1, 2], 4)),
+    defab: at(['reg', 'hid', 'off'], 7), defpas: i % 13 === 0, orb: at(['auto', 'none', 'brn', 'tox'], 6)};
 }
 
 if (!isMainThread) {

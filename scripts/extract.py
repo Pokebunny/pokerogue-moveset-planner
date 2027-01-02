@@ -139,7 +139,6 @@ for a, b in zip(starts, starts[1:]):
     mh = re.search(r'\.attr\(MultiHitAttr(?:,\s*MultiHitType\.(\w+))?\)', chunk)
     if mh:
         hits = HITS.get(mh.group(1), 3.1) if mh.group(1) else 3.1
-        fl += 'm'
     contact = cat == 'PHYSICAL'
     if '.makesContact(false)' in chunk:
         contact = False

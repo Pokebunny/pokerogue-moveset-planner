@@ -163,7 +163,6 @@ These aren't in PokeRogue's code and can't be worked out from it:
 | Fully evolved Pokémon (default) | Every fully evolved Pokémon |
 | All Pokémon | Every Pokémon and form |
 | Tough fights | Every Pokémon the rivals, evil team admins and bosses, gym leaders, and Elite Four and Champion can field, evolved |
-| Type combos | Each type combination once |
 | One Pokémon | A single target, using its real Defense and Sp. Def |
 
 ## The damage estimate
@@ -284,8 +283,7 @@ One-hit-KO moves are left out: bosses and higher-level targets are immune.
 | Crush Grip, Wring Out, Hard Press | 85% of their full-HP power (102, 102, 85), as later hits find the target lower |
 
 Speeds for Gyro Ball and Electro Ball are level-100 stats with your nature,
-averaged over the target ±10% for IVs; Type combos have no Speed or weight,
-so those moves keep 60 power there.
+averaged over the target ±10% for IVs.
 
 ### Moves that double under a condition
 
