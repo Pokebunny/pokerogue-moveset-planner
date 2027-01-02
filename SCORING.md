@@ -53,8 +53,12 @@ trainer fights.
 Pokémon's attacking stat against every target:
 
 - At waves 25, 55, 95, 145 and 185, averaged. Wild Pokémon are at the wave's
-  base level, a trainer's average 1.17 times it. You're counted 5% under the
-  level cap.
+  base level, a trainer's average 1.17 times it. The level cap rises
+  every 10 waves, and you average 88%, 96%, 98%, 99%, 99% of it
+  over the 10 around each. That's from playing out one run with the game's
+  experience rules: a Pokémon getting a third of the team's experience, with
+  the Exp. Charms every run gives and nothing else. Later on you're back at the
+  cap two or three waves after it rises.
 - Your IVs count as 28. Eggs keep the better of two rolls and the game keeps
   your best IV of each species, which averages 28 after five eggs. Wild
   Pokémon's IVs are random, and trainers' rise with the wave.
@@ -158,7 +162,7 @@ These aren't in PokeRogue's code and can't be worked out from it:
 | Potions | 2 Hyper Potions between party heals | The shop sells them, but money is shared with the rest of the team |
 | Being forced out | 4% a turn | Forced switches and the like |
 | Fainting, for how long boosts last | Half the share of HP lost each turn | You switch out or heal before many knockouts |
-| Your IVs and level | 28, and 5% under the level cap | A regular player's |
+| Your IVs and level | 28, and 88% of the level cap early to 99% late | A regular player's, from the game's experience rules |
 
 ## Targets
 
@@ -286,8 +290,8 @@ One-hit-KO moves are left out: bosses and higher-level targets are immune.
 | Heavy Slam, Heat Crash | 40 to 120 by how many times heavier you are than each target |
 | Crush Grip, Wring Out, Hard Press | 85% of their full-HP power (102, 102, 85), as later hits find the target lower |
 
-Speeds for Gyro Ball and Electro Ball are level-100 stats with your nature,
-averaged over the target ±10% for IVs.
+Speeds for Gyro Ball and Electro Ball count your nature and the same levels and
+IVs as moving first does, averaged over the target ±10%.
 
 ### Moves that double under a condition
 
@@ -359,8 +363,10 @@ While Terastallized:
 
 ## Speed and priority
 
-Your chance of moving first is judged against each target from base Speed.
-IVs and natures blur it, so a gap of about 8 points is 3:1.
+Your chance of moving first is judged against each target from your Speed stat
+and its own, at the same levels and IVs as [the damage](#the-damage-estimate):
+you outlevel wild Pokémon, and trainers' less so. Luck in IVs and natures blurs
+it, so a gap of about 8 base points is 3:1.
 
 - What moving first is worth is part of [your HP](#your-hp): the frailer you are,
   the more it saves.
@@ -606,15 +612,16 @@ count:
 
 | Plan | Moves | Nature |
 |---|---|---|
-| Physical | Physical only | Adamant, or Jolly |
-| Special | Special only | Modest, or Timid |
-| Mixed | Either | Lonely or Mild (raises the attack the better single-category plan uses, lowers Defense) |
+| Physical | Physical only | Adamant, Jolly, Impish or Careful |
+| Special | Special only | Modest, Timid, Bold or Calm |
+| Mixed | Either | Lonely, Naughty, Mild, Rash, Hasty, Naive or Hardy |
 
-The better of the physical and special sets is also tried with the nature that
-raises Speed, and keeps it if it scores higher.
+The set is found with the first nature (for mixed, Lonely or Mild, whichever
+raises the attack the better single-category plan uses), then scored again with
+the others, and the best is kept. Natures within half a percent of it are listed
+as about the same.
 
-Mixed is recommended only if it beats the better single-category plan by 3%,
-since its lowered Defense costs more than the planner counts.
+Mixed is recommended only if it beats the better single-category plan by 3%.
 
 ## How sets are found
 

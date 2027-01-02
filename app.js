@@ -337,17 +337,17 @@ function ctx() {
   lifeRule = [...A].map(a => FULL_HP_AB[a]).find(Boolean) || '';
   const less = damageTaken(m, A, hb, chip, R).map(x => Math.max(0.05, x));
   pb /= less[0]; sb /= less[1]; hb = 2 / (1 / pb + 1 / sb);
-  const sp = m.sp * nm('sp'), TLs = fights().map(k => timeline(k, hb, chip)), mean = g => TLs.reduce((t, x) => t + g(x), 0) / TLs.length;
+  const sps = fights().map(k => speedAgainst(k, m.sp, nm('sp'))), sp = sps.reduce((a, b) => a + b) / sps.length, TLs = fights().map(k => timeline(k, hb, chip)), mean = g => TLs.reduce((t, x) => t + g(x), 0) / TLs.length;
   // TL: averaged over the kinds of fight
   const TL = {T: mean(x => x.T), before: mean(x => x.before), share: d => mean(x => x.share(d)),
     odds: Array.from({length: Math.max(...TLs.map(x => x.odds.length))}, (_, t) => mean(x => x.odds[t] || 0))}, T = TL.T;
   // How much more often a Speed stage change has you moving first, averaged over the targets
   const memo = {};
-  const firstGain = st => memo[st] ??= R.reduce((t, r) => t + r.w * (pFirst(sp * stageMult(st), r.m.sp) - pFirst(sp, r.m.sp)), 0) / W;
+  const firstGain = st => memo[st] ??= R.reduce((t, r) => t + r.w * (firstOf(sps, r.m.sp, st) - firstOf(sps, r.m.sp)), 0) / W;
   // Weather from the ability or passive; Protosynthesis raises the highest stat in sun
-  const wxAb = [...A].find(a => WEATHER_AB[a]) || '', nat = {at, df, sa, sd, sp};
+  const wxAb = [...A].find(a => WEATHER_AB[a]) || '', nat = {at, df, sa, sd, sp: m.sp * nm('sp')};
   const proto = Object.keys(nat).reduce((a, b) => nat[b] > nat[a] ? b : a);
-  const abSt = abilityStages(m, A, proto, TL, hitsPer(), R, W, sp);
+  const abSt = abilityStages(m, A, proto, TL, hitsPer(), R, W, sps);
   // Terrain from the ability or passive, set the same way as weather. fld: the field your abilities give, as a
   // 'weather|terrain' key, on the share fldU of attacks (Mega Sol's sun is always on, alone).
   const trAb = [...A].find(a => TERRAIN_AB[a]) || '', wx = wxAb ? WEATHER_AB[wxAb] : '', tr = trAb ? TERRAIN_AB[trAb] : '';
@@ -356,8 +356,8 @@ function ctx() {
   const phi = r => bat.reduce((t, b) => t + b.phi(r), 0) / bat.length, r0 = (1 - 0.5 / Math.max(1, hitsPer())) / hb + chip / HIT_HP();
   const lam = Math.log(lifeWith(Math.max(0, r0 - 0.25), 0, 0) / lifeWith(Math.max(0, r0 - 0.25) + 0.5, 0, 0)) / 0.5, lamGain = Math.log(lifeWith(r0, 0.15, 0) / lifeWith(r0, 0, 0)) / 0.15;
   // What differs by kind of fight
-  const byFight = TLs.map((x, i) => { const u = wxAb === 'Mega Sol' ? 1 : x.share(5); return {kind: fights()[i], TL: x, T: x.T, hits: bat[i].hits, phi: bat[i].phi, turns: bat[i].turns, fldU: tr ? x.share(5) : u, abSt: abilityStages(m, A, proto, x, bat[i].hits, R, W, sp)}; });
-  return {byFight, m, A, abSt, at, sa, sp, T, TL, phi, lam, lamGain, w: T / (T + 1), firstGain, df, nature, natDef, top: Math.max(at, sa), mold: [...A].some(a => MOLD.has(a)),
+  const byFight = TLs.map((x, i) => { const u = wxAb === 'Mega Sol' ? 1 : x.share(5); return {kind: fights()[i], TL: x, T: x.T, hits: bat[i].hits, phi: bat[i].phi, turns: bat[i].turns, fldU: tr ? x.share(5) : u, abSt: abilityStages(m, A, proto, x, bat[i].hits, R, W, sps)}; });
+  return {byFight, m, A, abSt, at, sa, sp, sps, T, TL, phi, lam, lamGain, w: T / (T + 1), firstGain, df, nature, natDef, top: Math.max(at, sa), mold: [...A].some(a => MOLD.has(a)),
     types: m.t, hb, pb, sb, orb, chip, tera: ORDER.includes(S.tera) ? S.tera : '', wx, wxAb, wxU, proto,
     tr, trAb, fld: wx + (tr ? '|' + tr : ''), fldU: tr ? TL.share(5) : wxU,
     gnd: !m.t.includes('Flying') && !A.has('Levitate')};
@@ -368,7 +368,7 @@ function ctx() {
 // one per HITS attacks, none against a single boss (it has several health bars), so they average TL.before of those.
 // Speed Boost skips the turn you're sent in, which is already the first. Entry abilities fire each time you're sent
 // out, which is when stages reset.
-function abilityStages(m, A, proto, TL, hits, R, W, sp) {
+function abilityStages(m, A, proto, TL, hits, R, W, sps) {
   const st = {a: 0, s: 0, d: 0, f: 0, e: 0}, half = TL.before;
   const ko = S.pool === 'one' ? 0 : Math.min(0.95, 1 / hits);
   const PROTO = {at: 'a', sa: 's', df: 'd', sd: 'f', sp: 'e'};
@@ -388,7 +388,7 @@ function abilityStages(m, A, proto, TL, hits, R, W, sp) {
     let d = 0, e = 0;
     for (const p of TL.odds) {
       st.d += p * d; st.e += p * e;
-      const hit = Math.max(0, 1 - mean(r => pFirst(sp * stageMult(e), r.m.sp)) / Math.max(1, hits));
+      const hit = Math.max(0, 1 - mean(r => firstOf(sps, r.m.sp, e)) / Math.max(1, hits));
       if (A.has('Stamina')) d = cap(d + hit);
       if (A.has('Weak Armor')) { d = cap(d - hit * phys); e = cap(e + 2 * hit * phys); }
     }
@@ -687,9 +687,11 @@ function mult(e, r, C) {
   return x;
 }
 
-// Chance to move first, from base Speed: IVs and natures spread a stat by about ±10%, so a gap of
+// Chance to move first, from base Speeds (yours as speedAgainst gives it): IVs and natures spread a stat by about ±10%, so a gap of
 // ~8 base points is roughly 3:1.
-const pFirst = (a, b) => 1 / (1 + Math.exp(-(a - b) / 8)), outspeeds = (r, C) => pFirst(C.sp, r.m.sp);
+const pFirst = (a, b) => 1 / (1 + Math.exp(-(a - b) / 8)), outspeeds = (r, C) => firstOf(C.sps, r.m.sp);
+// The same over the kinds of fight, for your Speed in each (sps) at a stat stage
+const firstOf = (sps, foe, stage = 0) => sps.reduce((t, sp) => t + pFirst(sp * stageMult(stage), foe), 0) / sps.length;
 // How often you move first with attack e, given how often you would by Speed (pf): its priority, then Speed
 const firstWith = (e, pf) => e.pri < 0 ? 0 : (e.pw || 0) + (1 - (e.pw || 0)) * pf;
 // Target r's abilities that still work against move e: Mold Breaker and a few moves ignore most of them
@@ -867,7 +869,7 @@ function attacksWith(h, dots, lead = 0, per = 1) {
 // third of the time. The chance of each further turn is q.
 function statusStop(k, r, C, pf0) {
   const q = moreHits() / (1 + moreHits());
-  return k === 'par' ? 1 / 8 + (1 - q) * (pFirst(C.sp, r.m.sp / 2) - pf0) : k === 'slp' || k === 'frz' ? (1 - q) * (1 + 2 / 3 * q) : k === 'conf' ? 1 / 3 : 0;
+  return k === 'par' ? 1 / 8 + (1 - q) * (firstOf(C.sps, r.m.sp / 2) - pf0) : k === 'slp' || k === 'frz' ? (1 - q) * (1 + 2 / 3 * q) : k === 'conf' ? 1 / 3 : 0;
 }
 // Whether status k takes on a target: its type, its abilities (abs) and your terrain (Misty blocks every status and
 // confusion on grounded targets, Electric blocks sleep)
@@ -889,14 +891,14 @@ function ailmentOn(m, r, C) {
   if (k !== 'seed' && has('Guts') || (k === 'psn' || k === 'tox') && has('Poison Heal')) return null;
   return {k, p: k === 'tox' && C.types.includes('Poison') ? 1 : accuracyOf(m, C) / 100, first: quick ? 1 : pf, late: m.name === 'Yawn' ? 1 : 0,
     dots: has('Magic Guard') ? [] : [[k, chipOf(k, r), 1]], cut: k === 'brn' ? 0.5 * physShare(r.m) : k === 'par' ? 1 / 8 : 0,
-    faster: k === 'par' ? pFirst(C.sp, r.m.sp / 2) : 0,
+    faster: k === 'par' ? firstOf(C.sps, r.m.sp / 2) : 0,
     gain: k === 'seed' && !has('Magic Guard') && !has('Liquid Ooze') ? hp100(r.m.hp) / hp100(C.m.hp) : 0};
 }
 const grounded = r => !r.m.t.includes('Flying') && !r.abs.includes('Levitate');
 
 // Moves whose power depends on the target or the situation, as PokeRogue has them (its VariablePowerAttrs). Each has
 //  - label: what the page shows as its power
-//  - power(t, C): its power against target t, or nothing to keep the listed one. Speeds and weights are level-100 stats; IVs blur speeds, so speed-based power is averaged over the
+//  - power(t, C): its power against target t, or nothing to keep the listed one. Your Speed is counted at the target's level (speedAgainst), and weights are as listed; IVs blur speeds, so speed-based power is averaged over the
 //    target ±10% by giving a list
 //  - times(e, r, C, pf): or a multiplier on its power (pf: your chance of moving first)
 // Lash Out, Stomping Tantrum, Temper Flare, Retaliate and Assurance aren't here: their conditions are rare or can't
@@ -1000,16 +1002,21 @@ const fights = () => S.pool === 'tough' || S.pool === 'one' ? [S.pool] : ['wild'
 const avgFights = g => fights().reduce((t, k) => t + g(k), 0) / fights().length;
 const hitsPer = () => avgFights(k => HITS[k]);
 // Worked out with PokeRogue's damage formula, at five points of a run. Levels: wild Pokémon are at the wave's base
-// level, a trainer's average 1.17 times it and a boss 1.2 times; you're counted 5% under the level cap. IVs: yours 28
+// level, a trainer's average 1.17 times it and a boss 1.2 times; the level cap rises every 10 waves, and yours is the
+// share of it (CAP_SHARE) you average over those 10, from one run played out with PokeRogue's experience rules. IVs: yours 28
 // (eggs keep the better of two rolls, and the best you've had of a species counts: 28 on average after five eggs),
 // wild random, and trainers' rolled from wave / 10 up.
 const RUN_WAVES = [25, 55, 95, 145, 185], MY_IV = 28;
 const baseLevel = w => 1 + w / 2 + (w / 25) ** 2, levelCap = w => Math.ceil(baseLevel(Math.ceil(w / 10) * 10) * 0.6) * 2 + 2;
+const CAP_SHARE = {25: 0.88, 55: 0.96, 95: 0.98, 145: 0.99, 185: 0.99}, myLevel = w => levelCap(w) * CAP_SHARE[w];
 const FOE = {wild: {lv: 1, iv: () => 15.5}, tough: {lv: 1.17, iv: w => (Math.floor(w / 10) + 31) / 2}, one: {lv: 1.2, iv: () => 15.5}};
+// Your Speed against enemies in a kind of fight, as the base Speed one of them would need to match it: levels and IVs
+// count, as in the damage formula. nature: 1.1, 1 or 0.9
+const speedAgainst = (kind, base, nature) => RUN_WAVES.reduce((t, w) => t + (((2 * base + MY_IV) * myLevel(w) / 100 + 5) * nature - 5) * 50 / (baseLevel(w) * FOE[kind].lv) - FOE[kind].iv(w) / 2, 0) / RUN_WAVES.length;
 // Target r's Attack against your best attacking stat top, over a run: Foul Play uses it instead of yours
 function foeAttack(kind, r, top) {
   const foe = FOE[kind], at = r.m.at;
-  return RUN_WAVES.reduce((t, w) => t + ((2 * at + foe.iv(w)) * baseLevel(w) * foe.lv / 100 + 5) / ((2 * top + MY_IV) * levelCap(w) * 0.95 / 100 + 5), 0) / RUN_WAVES.length
+  return RUN_WAVES.reduce((t, w) => t + ((2 * at + foe.iv(w)) * baseLevel(w) * foe.lv / 100 + 5) / ((2 * top + MY_IV) * myLevel(w) / 100 + 5), 0) / RUN_WAVES.length
     * (r.abs.includes('Huge Power') || r.abs.includes('Pure Power') ? 2 : 1);
 }
 // How hard a best set's hits are (power index), by tenth of the targets: measured over 69 fully evolved Pokémon
@@ -1028,7 +1035,7 @@ function battleStats(kind, top, R, W) {
   const shares = r => {
     if (memo.has(r.m)) return memo.get(r.m);
     const {hp, df, sd} = r.m, o = RUN_WAVES.map(w => {
-      const me = levelCap(w) * 0.95, lv = baseLevel(w) * foe.lv, iv = foe.iv(w);
+      const me = myLevel(w), lv = baseLevel(w) * foe.lv, iv = foe.iv(w);
       const A = (2 * top + MY_IV) * me / 100 + 5, Df = (df + sd + iv) * lv / 100 + 5, H = (2 * hp + iv) * lv / 100 + lv + 10;
       return ((2 * me / 5 + 2) * 80 * A / Df / 50 + 2) * 0.925 / (H / bars);
     });
@@ -1139,7 +1146,8 @@ function screenCut(m, r, C) {
   return up * (k === 'd' ? p : 1 - p) * (1 - SCREEN_CUT);
 }
 
-function compute() {
+// only: the keys of a set, to get just its score ({abs}), many times faster than looking for sets
+function compute(only) {
   const C = ctx(), R = rowsFor(), W = R.reduce((s, r) => s + r.w, 0);
   const pool = movePool(C), HZ = hazardTable(R);
   const byKey = new Map(pool.map(m => [m.key, m])), pinned = S.pin.map(k => byKey.get(k)).filter(Boolean).map(m => eff(m, C));
@@ -1150,13 +1158,14 @@ function compute() {
   // since Terastallizing into either boosts those moves too, and they hit that type without the Tera.
   const tbMove = pool.find(m => m.name === 'Tera Blast'), tbK = tbMove ? eff(tbMove, C).k : 0;
   const decent = new Set(pool.filter(m => m.cat !== 2 && m !== tbMove && catOK(m)).map(m => eff(m, C)).filter(e => e.k >= 0.75 * tbK).map(e => e.type));
-  const teraVariants = m => !C.tera && m.name === 'Tera Blast'
-    ? ORDER.filter(t => !S.stab.includes(t) && !decent.has(t)).map(t => ({...eff(m, {...C, tera: t}), key: m.key + ':' + t, name: `Tera Blast (${t})`, teraT: t, plain: eff(m, C)})) : [eff(m, C)];
+  const teraAs = (m, t) => ({...eff(m, {...C, tera: t}), key: m.key + ':' + t, name: `Tera Blast (${t})`, teraT: t, plain: eff(m, C)});
+  const teraVariants = m => !C.tera && m.name === 'Tera Blast' ? ORDER.filter(t => !S.stab.includes(t) && !decent.has(t)).map(t => teraAs(m, t)) : [eff(m, C)];
   // Every move that could be in a set, worked out once; sets are lists of indices into all. Moves you've added come
   // first. Tera Blast is also tried as a plain Normal move when that's STAB.
   const others = pool.filter(m => !S.pin.includes(m.key) && catOK(m) && !(C.wx && m.weather)).flatMap(teraVariants);
   if (tbMove && !C.tera && S.stab.includes('Normal') && !S.pin.includes(tbMove.key) && catOK(tbMove)) others.push({...eff(tbMove, C), plainTB: true});
-  const all = [...pinned, ...others].map(e => ({...e, hz: hazardOf(e, C)})), idx = all.map((_, j) => j);
+  const given = only && only.map(k => { const [id, t] = k.split(':'), m = byKey.get(id); return t ? teraAs(m, t) : eff(m, C); });
+  const all = (given || [...pinned, ...others]).map(e => ({...e, hz: hazardOf(e, C)})), idx = all.map((_, j) => j);
   const moveId = j => all[j].key.split(':')[0];
   const hzMul = (i, set) => { let x = 1; for (const h of set) x *= HZ[h][i]; return x; };
   // Hits are kept apart by the stat they use (Attack, Sp. Atk, Defense for Body Press, or whichever attack
@@ -1177,7 +1186,7 @@ function compute() {
   const takenBy = fx => {
     const k = fx.st.e.toFixed(3) + '|' + fx.dm.map(x => x.toFixed(4)).join();
     let a = takenMemo.get(k);
-    if (!a) takenMemo.set(k, a = {hit: Float64Array.from(R, (r, i) => phys[i] * fx.dm[0] / C.pb + (1 - phys[i]) * fx.dm[1] / C.sb), first: Float64Array.from(R, r => pFirst(C.sp * stageMult(fx.st.e), r.m.sp))});
+    if (!a) takenMemo.set(k, a = {hit: Float64Array.from(R, (r, i) => phys[i] * fx.dm[0] / C.pb + (1 - phys[i]) * fx.dm[1] / C.sb), first: Float64Array.from(R, r => firstOf(C.sps, r.m.sp, fx.st.e))});
     return a;
   };
   // Each attack's hits on every target, by weather, and what else it does there (ub: it raises your Attack or Sp.
@@ -1641,6 +1650,8 @@ function compute() {
     return ranked().slice(0, 6);
   };
 
+  if (only) return {abs: setVal(idx)};
+
   // The moves to start from (base): the ones you've added, plus the STAB
   // attacks the best full set uses, or its strongest attack if it uses none
   const pins = pinned.map((_, j) => j), autos = [];
@@ -1777,7 +1788,10 @@ const altsHtml = list => !list.length ? '' : `<div class="alts"><span>Close:</sp
 // it only wins on what its other-category moves add; it must beat that plan by 3% to be recommended.
 const planList = out => [['phys', 'Adamant', 'Physical'], ['spec', 'Modest', 'Special'],
   ['auto', out.length > 1 && out[0].abs < out[1].abs ? 'Mild' : 'Lonely', 'Mixed']];
-// The better single-category set is then tried with the nature that raises Speed instead (Jolly or Timid).
+// Each plan's set is then scored again with other natures, keeping the best: ones that raise Speed, Defense or Sp. Def, and
+// for mixed sets any that raise either attack. near: the others within half a percent of it.
+const PLAN_NATURES = {phys: ['Jolly', 'Impish', 'Careful'], spec: ['Timid', 'Bold', 'Calm'],
+  auto: ['Lonely', 'Naughty', 'Mild', 'Rash', 'Hasty', 'Naive', 'Hardy']};
 let planKey = '', planRes = null, planJob = 0;
 const planKeyNow = () => JSON.stringify({...S, cat: 0, nature: 0, keep: 0});
 const planPure = () => planRes[0].abs >= planRes[1].abs ? planRes[0] : planRes[1];
@@ -1809,7 +1823,7 @@ function plans() {
     const pure = planPure(), rec = planRec();
     const cur = planRes.findIndex(p => S.cat === p.cat && (S.nature || C.natDef) === p.nature);
     const pct = p => { const d = (2 ** (p.abs - rec.abs) - 1) * 100; return Math.abs(d) < 0.05 ? 'same set' : (d < 0 ? '−' : '+') + Math.abs(d).toFixed(Math.abs(d) < 10 ? 1 : 0) + '% knockouts'; };
-    box.innerHTML = `<p><b>${rec.label} set (${rec.nature})</b> is the best plan${rec === pure && planRes[2].abs > pure.abs + Math.log2(1.0005) ? ': mixing adds too little to be worth it' : ''}.</p><div class="plans">${planRes.map((p, i) =>
+    box.innerHTML = `<p><b>${rec.label} set (${rec.nature})</b> is the best plan${rec === pure && planRes[2].abs > pure.abs + Math.log2(1.0005) ? ': mixing adds too little to be worth it' : ''}.${rec.near.length ? ` ${rec.near.join(', ').replace(/, ([^,]+)$/, ' and $1')} score${rec.near.length > 1 ? '' : 's'} about the same.` : ''}</p><div class="plans">${planRes.map((p, i) =>
       `<button class="btn" data-plan="${i}" aria-pressed="${i === cur}">${p.label} · ${p.nature}<small>${p === rec ? 'best' : pct(p)}</small></button>`).join('')}</div>`;
   };
   if (k === planKey && planRes) return show();
@@ -1825,12 +1839,12 @@ function plans() {
         const r = compute(), c = r.combos[0];
         out.push({cat, label, nature, abs: r.abs, set: [...(c && c.kept || r.base), ...(c ? c.ids : [])].map(m => m.key)});
       } else {
-        // The same set again, so only its score is worked out (Tera Blast in a type it picked can't be added as it is)
-        const p = out[0].abs >= out[1].abs ? out[0] : out[1], nature = p.cat === 'phys' ? 'Jolly' : 'Timid';
-        S.cat = p.cat; S.nature = nature;
-        if (!p.set.some(x => x.includes(':'))) S.pin = p.set;
-        const abs = compute().abs;
-        if (abs > p.abs) Object.assign(p, {nature, abs});
+        for (const p of out) {
+          S.cat = p.cat;
+          const tried = [[p.nature, p.abs], ...PLAN_NATURES[p.cat].filter(x => x !== p.nature).map(x => { S.nature = x; return [x, compute(p.set).abs]; })].sort((a, b) => b[1] - a[1]);
+          [p.nature, p.abs] = tried[0];
+          p.near = tried.slice(1).filter(x => x[1] > p.abs + Math.log2(0.995)).map(x => x[0]);
+        }
       }
     } finally { [S.cat, S.nature, S.pin] = keep; }
     if (i < 3) { setTimeout(() => step(i + 1), 0); return; }
