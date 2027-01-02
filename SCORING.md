@@ -117,7 +117,12 @@ Statuses and stat drops only matter while the target is still standing, so they
 count on the hits that follow on the same target, from the attacks each enemy
 takes (above).
 
-- **Statuses** do their damage on those turns, and stop some of the target's:
+- **Damage over time** (poison, burn, binding, Salt Cure, Leech Seed) is worked
+  out one way, whether it comes from an attack, a status move or a blocked
+  Protect: for each target, how many attacks a knockout takes with the status
+  hurting it every turn from when it lands. So it does nothing for a one-hit
+  knockout and the most against walls. Bad poison grows each turn.
+- **Statuses** also stop some of the target's hits:
   burn half its physical damage, paralysis 1 turn in 8 (PokeRogue's rate) and
   half its Speed, sleep one turn or two, freeze about the same, confusion a
   third. A flinch stops its hit if you moved first. Binding moves (Whirlpool,
@@ -370,7 +375,7 @@ IVs and natures blur it, so a gap of about 8 points is 3:1.
 |---|---|
 | Lock-in then confusion | ×0.6 (×0.8 with Own Tempo) |
 | Contact with Flame Body, Static, Poison Point, Effect Spore | A 30% chance of a status: burn costs physical moves 25%, others 6%; paralysis 12%, poison 6%, sleep 15%. Not if you're immune, already statused by an orb, or gain from it (Guts and the like) |
-| Sappy Seed's Leech Seed | 1/8 of the target's HP on each turn it's still standing, and a third of that heals you (not on Grass types or Magic Guard) |
+| Sappy Seed's Leech Seed | 1/8 of the target's HP on each turn after it lands, all of which heals you (not on Grass types or Magic Guard) |
 | Stealth Rock, Spikes (Stone Axe, Ceaseless Edge) | The chip helps every move against later targets: set on the first, it meets every one after it in the stretch (the rest of a trainer's team, or the wild Pokémon before the next reset; nothing against a single target, which is already in). Each Ceaseless Edge hit adds a layer of Spikes, up to 3 (1/8, 1/6, 1/4 of HP), counted as one for each enemy before. Stealth Rock has one layer |
 | Reflect, Light Screen (Baddy Bad, Glitzy Glow) | See below |
 

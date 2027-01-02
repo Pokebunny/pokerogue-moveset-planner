@@ -734,16 +734,8 @@ function extra(e, r, C) {
   if (e.xt !== 1 && abs.some(a => DROP_BLOCK.has(a))) x /= e.xt;
   else if (e.xd !== 1 && abs.includes('Big Pecks')) x /= e.xd;
   if (e.drop && abs.some(a => DROP_PUNISH.has(a))) x *= 1 - 0.15 * e.drop;
-  if (seeds(e, r, abs)) x *= 1 + 0.125 * seedTurns();
-  // A status's damage over the turns left, against the two-thirds of its HP a hit usually takes
-  for (const [kinds, c] of e.st || []) for (const k of kinds) if (STATUS_CHIP[k] && !abs.includes('Magic Guard') && statusLands(k, e, r, C, abs)) x *= 1 + c / kinds.length * chipOf(k, r) * moreHits() * hitsPer();
   return x;
 }
-
-// Leech Seed (Sappy Seed) takes 1/8 of the target's HP each turn it's still standing, about seedTurns() a use, and
-// gives it to you
-const seeds = (e, r, abs) => e.is.leechSeed && !r.m.t.includes('Grass') && !abs.includes('Magic Guard');
-const seedTurns = () => S.pool === 'one' ? 2 : 2 * (hitsPer() - 1);
 
 // ---- Your HP
 // How long you last is played out turn by turn: you start at full HP and make attacks until you faint, are forced out
@@ -818,7 +810,12 @@ function moveHp(e, r, C, y) {
   const pf0 = outspeeds(r, C);
   let hp = e.hp || 0, ko = 0, gain = 0;
   if (e.recoil && !e.is.hpCost && !guard && !C.A.has('Rock Head')) ko += e.recoil * ratio / HIT_HP();
-  const heal = (e.drain || 0) * ratio + (seeds(e, r, abs) ? 0.125 * seedTurns() * ratio : 0);
+  // Sappy Seed's Leech Seed gives you what it takes, on each turn after it lands
+  const seed = e.is.leechSeed ? dotsOn(e, r, C) : [];
+  const heal = ((e.drain || 0) + (seed.length ? STATUS_CHIP.seed * seed[0][2] * avgFights(k => {
+    const F = C.byFight.find(x => x.kind === k);
+    return attacksWith(F.turns(F.phi(r) * y * e.tf) * e.tf, seed) - 1;
+  }) : 0)) * ratio;
   if (heal && !ooze) gain = Math.min(1, heal);
   else if (heal && !guard) ko += heal / HIT_HP();
   // Statuses that keep the target from hurting you; a flinch stops its hit this turn if you moved first
@@ -834,9 +831,37 @@ function moveHp(e, r, C, y) {
 // more turns against the same target, and as many hits came before it (1.5 hits each in the wild: a third of all hits
 // are a second one). A boss with 3 or 4 health bars: about 1.
 const moreHits = () => S.pool === 'one' ? 1 : (hitsPer() - 1) / hitsPer();
-// Share of the target's HP a status takes each turn (bad poison's grows: this is its average over the first two)
-const STATUS_CHIP = {brn: 1 / 16, psn: 1 / 8, tox: 3 / 32, trap: 1 / 8, salt: 1 / 16, seed: 1 / 8};
+// Share of the target's HP a status takes each turn (bad poison: 1/16, then 2/16 and so on)
+const STATUS_CHIP = {brn: 1 / 16, psn: 1 / 8, tox: 1 / 16, trap: 1 / 8, salt: 1 / 16, seed: 1 / 8};
 const chipOf = (k, r) => k === 'salt' && r.m.t.some(t => t === 'Water' || t === 'Steel') ? 1 / 8 : STATUS_CHIP[k] || 0;
+// Damage over time from attack e on target r, as a list of [status, its chip, the chance each use gives it]
+const dotsFrom = e => e.is.leechSeed || (e.st || []).some(([ks]) => ks.some(k => STATUS_CHIP[k]));
+function dotsOn(e, r, C) {
+  const abs = workingAbs(e, r, C), hit = Math.min(1, e.pacc / 100), out = [];
+  if (abs.includes('Magic Guard')) return out;
+  if (e.is.leechSeed && !r.m.t.includes('Grass')) out.push(['seed', STATUS_CHIP.seed, hit]);
+  for (const [ks, c] of e.st || []) for (const k of ks) if (STATUS_CHIP[k] && statusLands(k, e, r, C, abs)) out.push([k, chipOf(k, r), c * hit / ks.length]);
+  return out;
+}
+// Attacks to knock out a target that takes h of them on their own, with damage over time (dots) adding to them, found in a
+// few steps of Newton's method. A status from an attack starts hurting the turn after it lands; lead: 1 if it was on
+// before the first attack. per: turns for each attack, 2 when you Protect in between.
+function attacksWith(h, dots, lead = 0, per = 1) {
+  if (!dots.length) return h;
+  let a = h;
+  for (let step = 1, n = 0; n < 8 && Math.abs(step) > 1e-3; n++) {
+    const m = Math.max(0, per * a - 1 + lead);
+    let over = a / h - 1, slope = 1 / h;
+    for (const [k, chip, p] of dots) {
+      // The turns it has been on, on average, and how fast that grows
+      const q = 1 - p, left = q > 0 ? q ** m : 0, on = m - q * (1 - left) / p, grow = q > 0 ? 1 + q * left * Math.log(q) / p : 1;
+      over += k === 'tox' ? chip * on * (on + 1) / 2 : chip * on;
+      slope += per * grow * (k === 'tox' ? chip * (on + 0.5) : chip);
+    }
+    a -= step = over / slope;
+  }
+  return Math.max(1, a);
+}
 // Share of its later hits a status from an attack stops. Paralysis: 1 turn in 8, and half its Speed, which can save you
 // the hit before the knockout. Sleep stops one turn (1 in 3) or two, freeze about as many, confusion hits itself a
 // third of the time. The chance of each further turn is q.
@@ -852,7 +877,7 @@ function statusLands(k, e, r, C, abs) {
   return !(TYPE_SAFE[k] && r.m.t.some(t => TYPE_SAFE[k].includes(t)) && !(C.A.has('Corrosion') && (k === 'psn' || k === 'tox')));
 }
 // A status move (Will-O-Wisp, Spore, Leech Seed) against target r: null if it can't work, else its status k, the chance it
-// lands (p) and that it goes first (first), and what follows: chip, the HP it takes each turn; cut, the share of the target's
+// lands (p) and that it goes first (first), and what follows: dots, its damage over time; cut, the share of the target's
 // damage it stops; faster, your chance of moving first afterwards. Compared with just attacking in total().
 function ailmentOn(m, r, C) {
   const k = m.is.leechSeed ? 'seed' : m.sts[0][0][0], abs = workingAbs(m, r, C), has = a => abs.includes(a), T0 = r.m.t;
@@ -863,12 +888,10 @@ function ailmentOn(m, r, C) {
   if (k === 'seed' ? T0.includes('Grass') : !statusLands(k, {terr: terrOf(C.fld)}, r, C, abs.filter(a => a !== 'Shield Dust'))) return null;
   if (k !== 'seed' && has('Guts') || (k === 'psn' || k === 'tox') && has('Poison Heal')) return null;
   return {k, p: k === 'tox' && C.types.includes('Poison') ? 1 : accuracyOf(m, C) / 100, first: quick ? 1 : pf, late: m.name === 'Yawn' ? 1 : 0,
-    chip: has('Magic Guard') ? 0 : chipOf(k, r), cut: k === 'brn' ? 0.5 * physShare(r.m) : k === 'par' ? 1 / 8 : 0,
+    dots: has('Magic Guard') ? [] : [[k, chipOf(k, r), 1]], cut: k === 'brn' ? 0.5 * physShare(r.m) : k === 'par' ? 1 / 8 : 0,
     faster: k === 'par' ? pFirst(C.sp, r.m.sp / 2) : 0,
     gain: k === 'seed' && !has('Magic Guard') && !has('Liquid Ooze') ? hp100(r.m.hp) / hp100(C.m.hp) : 0};
 }
-// Turns to knock out a target that takes h turns to attack down, once the status is on it
-const turnsWith = (x, h) => Math.max(1, !x.chip ? h : x.k === 'tox' ? (Math.sqrt((1 + 32 / h) ** 2 + 128) - 1 - 32 / h) / 2 : 1 / (1 / h + x.chip));
 const grounded = r => !r.m.t.includes('Flying') && !r.abs.includes('Levitate');
 
 // Moves whose power depends on the target or the situation, as PokeRogue has them (its VariablePowerAttrs). Each has
@@ -1176,17 +1199,17 @@ function compute() {
   }
   // Each status move against every target
   const ailArr = new Map(all.filter(isAil).map(m => [m.key, R.map(r => ailmentOn(m, r, C))]));
-  // Protect and the like against each target: dot, the HP a turn it loses to the poison or burn a blocked contact move
-  // gives it, and hit, what Spiky Shield does when it blocks one
+  // Protect and the like against each target: dots, the poison or burn a blocked contact move gives it
+  // (the chance is per turn, blocking on half of them), and hit, what Spiky Shield does when it blocks one
   const guardArr = new Map(all.filter(isGuard).map(m => [m.key, R.map((r, i) => {
     const q = phys[i] * CONTACT_SHARE(), k = m.sts.length ? m.sts[0][0][0] : '', hurt = !r.abs.includes('Magic Guard');
-    return {dot: k && hurt && statusLands(k, {terr: terrOf(C.fld)}, r, C, r.abs) ? q * chipOf(k, r) : 0, hit: m.is.spiky && hurt ? q / 8 : 0};
+    return {dots: k && hurt && q > 0 && statusLands(k, {terr: terrOf(C.fld)}, r, C, r.abs) ? [[k, chipOf(k, r), q / 2]] : [], hit: m.is.spiky && hurt ? q / 8 : 0};
   })]));
   // The chance an opening move makes each target flinch, and the HP its use costs apart from that
   const flinches = o => o.fl ??= Float64Array.from(R, r => (o.e.st || []).reduce((t, [ks, c]) => t + (ks.includes('flinch') && statusLands('flinch', o.e, r, C, r.abs) ? c / ks.length : 0), 0));
   const openHp = o => o.ohp ??= o.hp.map((x, i) => x + flinches(o)[i] * moreHits() / C.hb * outspeeds(R[i], C));
-  // The HP a turn target i loses to an attack's own binding, poison and so on
-  const dots = o => o.dots ??= Float64Array.from(R, r => r.abs.includes('Magic Guard') ? 0 : (o.e.st || []).reduce((t, [ks, c]) => t + c * ks.reduce((u, k) => u + (STATUS_CHIP[k] && statusLands(k, o.e, r, C, r.abs) ? chipOf(k, r) : 0), 0) / ks.length, 0));
+  // Each target's damage over time from an attack (its binding, poison and so on), or null if it has none
+  const dots = o => o.dots !== undefined ? o.dots : o.dots = dotsFrom(o.e) ? R.map(r => dotsOn(o.e, r, C)) : null;
   // A set: its weather (the ability's, else its weather move's) and the share of attacks made in it. Ability
   // weather lasts 5 turns from switch-in; a move's leaves 4 attacks after the turn it takes.
   // The chance attack c, if it hits, statuses target i with one of these kinds
@@ -1239,7 +1262,7 @@ function compute() {
   // bonus ob (the boost helps later hits).
   let used = -1, atkOf = null, hitTurns = 0;
   const stageOn = (c, i, fx) => unaware[i] || c.sk === 6 ? 1 : c.sk === 0 ? fx.ma : c.sk === 1 ? fx.ms : c.sk === 2 ? fx.md : c.sk === 3 ? fx.mh : c.sk === 4 ? fx.ma * (1 + fx.pos) : fx.ms * (1 + fx.pos);
-  // Each attack's turns against every target (t, and lt in log₂), and how good a pick it is there (z), for one kind of fight, field and
+  // Each attack's turns against every target (t, and lt in log₂; h leaves out its damage over time), and how good a pick it is there (z), for one kind of fight, field and
   // stat stage: worked out once and kept, as the search meets the same attacks over and over. Rows fill in when needed.
   const lineOf = (c, q, P) => {
     const F = P.F, o = (q.off && c.plain ? c.plain : c.a)[q.w], mul = stageOn(c, -1, q.fx), id = F.kind + P.H.join('') + mul.toFixed(5);
@@ -1247,7 +1270,7 @@ function compute() {
     let L = memo.get(id);
     if (!L) {
       if (memo.size > 60) memo.clear();
-      memo.set(id, L = {o, c, t: new Float64Array(N), lt: new Float64Array(N), z: new Float64Array(N), y: new Float64Array(N), sets: new Set()});
+      memo.set(id, L = {o, c, t: new Float64Array(N), h: new Float64Array(N), lt: new Float64Array(N), z: new Float64Array(N), y: new Float64Array(N), sets: new Set()});
     }
     if (!L.sets.has(rows)) {
       L.sets.add(rows);
@@ -1255,7 +1278,9 @@ function compute() {
         if (L.t[i]) continue;
         const raw = o.y[i] * (unaware[i] ? 1 : mul) / (c.ub ? c.ob : 1), ph = F.ph[i] * (c.sk === 6 ? F.foul[i] : 1) * (P.H.length ? hzMul(i, P.H) : 1);
         // On a tie, the attack costing less HP, then the stronger one
-        L.t[i] = raw > 0 ? F.turns(ph * raw * o.tf) * o.tf : F.turns(0);
+        // h: without its damage over time. A boss already has the status on all but its first health bar
+        L.h[i] = raw > 0 ? F.turns(ph * raw * o.tf) * o.tf : F.turns(0);
+        L.t[i] = raw > 0 && dots(o) ? attacksWith(L.h[i], dots(o)[i], F.kind === 'one' ? 1 : 0) : L.h[i];
         L.lt[i] = Math.log2(L.t[i]);
         L.y[i] = 1e-3 * Math.log2(Math.max(raw, 0.125));
         L.z[i] = raw > 0 ? o.pick[i] / L.t[i] * (1 + 1e-4 * Math.min(20, raw)) : 0;
@@ -1328,7 +1353,7 @@ function compute() {
         // Opening with First Impression or Fake Out, then your best attack, where that beats using the best attack
         // throughout. It takes the share of the target's HP it would in its own turns to knock it out (tf), and ko is
         // the chance that's all of it. It goes first, and a flinch stops the target's hit that turn.
-        let opened = false, done = false;
+        let opened = false, done = false, hx = hit;
         if (opens && b >= 0) for (const L of opens) {
           const tf = L.t[i], u = P.fresh;
           if (!(L.z[i] > 0) || !u || opened) continue;
@@ -1345,21 +1370,25 @@ function compute() {
         if (x && !done) {
           let h = hit;
           if (later) { let z1 = 0; for (const y of later) { const z = y.L.z[i] * y.ob; if (z > z1) { z1 = z; h = y.L.t[i]; } } }
-          const f = always[b] + bySpeed[b] * first[i], f1 = x.k === 'par' ? always[b] + bySpeed[b] * Math.max(first[i], x.faster) : f, t = turnsWith(x, h);
+          hx = h;
+          const f = always[b] + bySpeed[b] * first[i], f1 = x.k === 'par' ? always[b] + bySpeed[b] * Math.max(first[i], x.faster) : f, t = attacksWith(h, x.dots, 1);
           // Its hits once the status is on, and how many of them that stops
           const hits = Math.max(0, x.first + t - f1), open = Math.max(0, hits - x.late * (1 + x.first));
           const stopped = x.k === 'slp' ? Math.min(open, 1) / 3 + Math.min(open, 2) * 2 / 3 : hits * x.cut;
           const uses = x.p * t + (1 - x.p) * hit, all = 1 + uses + over;
           const took = (over + x.p * (1 - x.first + hits - stopped) + (1 - x.p) * Math.max(0, 1 + hit - f)) * tkHit[i];
-          const lost1 = took + os[b].hp[i] * uses + os[b].koHp[i], got1 = Math.min(1, drained * uses / hit + x.p * x.gain * x.chip * t);
+          const lost1 = took + os[b].hp[i] * uses + os[b].koHp[i], got1 = Math.min(1, drained * uses / hit + x.p * x.gain * STATUS_CHIP.seed * t);
           const cost = Math.log2(turns / all);
-          if (beats(lost1, tkHit[i], most) && pays(cost, lost / turns - lost1 / all, got1 / all - drained / turns)) { seeded = Math.min(got1, x.p * x.gain * x.chip * t); v += cost; lost = lost1; drained = got1; turns = all; hit = 1 + uses; done = true; }
+          if (beats(lost1, tkHit[i], most) && pays(cost, lost / turns - lost1 / all, got1 / all - drained / turns)) { seeded = Math.min(got1, x.p * x.gain * STATUS_CHIP.seed * t); v += cost; lost = lost1; drained = got1; turns = all; hit = 1 + uses; done = true; }
         }
         // Protecting every other turn (more in a row mostly fails), where that beats attacking on each: you skip its hit
         // while poison, binding and the like keep hurting it
         if (P.guard && b >= 0 && !opened) {
-          const g = P.guard[i], use = hit - (done ? 1 : 0), on = done ? x.p * (x.k === 'tox' ? STATUS_CHIP.tox : x.chip) : 0;
-          const own = on ? 0 : g.dot, a = Math.max(1, 1 / (1 / use + 2 * own + (on || dots(os[b])[i]) + g.hit));
+          const g = P.guard[i], use = hit - (done ? 1 : 0), L = lines[b].L, own = dots(L.o);
+          // Attacks needed with a turn of Protect after each: one way if the status move's status is on, another if not
+          const slow = (h, list, lead) => attacksWith(1 / (1 / h + g.hit), list, lead, 2);
+          const bare = own && own[i].length || g.dots.length || g.hit ? slow(L.h[i], own ? [...own[i], ...g.dots] : g.dots, P.F.kind === 'one' ? 1 : 0) : L.h[i];
+          const a = done ? x.p * slow(hx, x.dots, 1) + (1 - x.p) * bare : bare;
           if (a < use) {
             const all = turns - use + 2 * a, saved = (use - a) * (tkHit[i] * (1 - (done ? x.p * x.cut : 0)) + os[b].hp[i]);
             const lost1 = lost - saved, got1 = Math.min(1, (drained - seeded) * a / use + seeded * 2 * a / use), cost = Math.log2(turns / all);
@@ -1527,7 +1556,7 @@ function compute() {
       const v = up(Y), u = up(X);
       return Object.keys(v).every(k => u[k] >= v[k]) && Object.keys(v).some(k => u[k] > v[k]);
     }
-    if (b.variant || a.sk !== b.sk || !!X.is.opener !== !!Y.is.opener || a.rule || Y.hz || a.scr || ((Y.st || []).length && JSON.stringify(Y.st) !== JSON.stringify(X.st))) return false;
+    if (b.variant || a.sk !== b.sk || (Y.is.leechSeed && !X.is.leechSeed) || !!X.is.opener !== !!Y.is.opener || a.rule || Y.hz || a.scr || ((Y.st || []).length && JSON.stringify(Y.st) !== JSON.stringify(X.st))) return false;
     if (['a', 's', 'd', 'f', 'e'].some(k => ((b.ub || {})[k] || 0) < ((a.ub || {})[k] || 0))) return false;
     const oa = a.ub ? a.ob : 1, ob = b.ub ? b.ob : 1;
     for (const off of [false, true]) {
