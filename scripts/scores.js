@@ -24,7 +24,7 @@ function settings(m, i, varied) {
   if (!varied) return {ab: m.a.find(Boolean) || ''};
   const abs = m.a.filter(Boolean), at = (list, k) => list[Math.floor(i / k) % list.length];
   return {ab: abs[i % abs.length] || '', pas: i % 2 === 0, pool: POOLS[i % 4], target: at(TARGETS, 5), tera: TERAS[i % 7], nature: at(NATS, 3),
-    cat: at(CATS, 2), lens: String(i % 4), crit: String(at([0, 0, 1, 2], 4)),
+    cat: at(CATS, 2), lens: String(i % 4), multi: String(at([0, 1, 0, 2], 5)), crit: String(at([0, 0, 1, 2], 4)),
     defab: at(['reg', 'hid', 'off'], 7), defpas: i % 13 === 0, orb: at(['auto', 'none', 'brn', 'tox'], 6)};
 }
 

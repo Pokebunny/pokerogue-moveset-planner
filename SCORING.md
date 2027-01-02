@@ -461,7 +461,8 @@ every hit that uses the stat, the damage you take and who moves first:
 - They count at their average over the stretch: stages per use × the share of
   targets the attack is used on × the attacks that came before.
 - The attack is used where it's your best hit, or a little more often for the
-  sake of the boost if that comes out ahead.
+  sake of the boost if that comes out ahead. Against a single boss it's then the
+  attack that's scored too, as there's no next enemy to carry the boost to.
 - A boosting move adds to the same stages, so Calm Mind beside Torch Song gains
   less than beside a plain attack.
 
@@ -536,6 +537,25 @@ of attacks each covers.
 | Growth | +2/+2 in sun |
 | Morning Sun, Synthesis, Moonlight, Shore Up | See healing above |
 | Rock types in sand, Ice types in snow | ×1.5 Sp. Def / Defense |
+
+## Multi Lens
+
+In PokeRogue a Multi Lens doesn't add damage: each one (up to 2) turns a quarter
+of a hit into an extra strike. What you gain or lose is everything that comes
+with each strike:
+
+- **Changes to your own stats**: with two, Power-Up Punch and Torch Song raise
+  your attack by 3 a use, and Close Combat and Draco Meteor drop your stats three
+  times. Later strikes of the same use already feel it.
+- **Changes to the target's stats and status chances** roll on every strike, so
+  a 30% burn becomes 66% with three.
+- **Ceaseless Edge** adds a layer of Spikes with each strike.
+- **Rough Skin, Flame Body and the like** answer every contact strike.
+- **A boss's health bars** each stop one strike, not the whole attack.
+
+It does nothing for moves that already hit several times, moves that charge,
+Uproar, Rollout and Ice Ball. Draining, recoil and accuracy work as for one hit.
+Parental Bond's second strike counts the same way, with its damage on top.
 
 ## Terrain
 
@@ -661,7 +681,7 @@ target's stats.
 
 Tera's effect on your defenses, Stellar Tera, terrain you don't set with an
 ability (above), held items other than
-Wide Lens, crit items and status orbs, weather you don't set yourself (biome weather), what
+Wide Lens, Multi Lens, crit items and status orbs, weather you don't set yourself (biome weather), what
 weather does to the damage you take, stat changes' effect on Gyro Ball and Electro Ball, Stakeout, Supreme
 Overlord, a target's Sturdy and Tera Shell, and the other moves whose power depends on the situation (Return,
 Magnitude and Punishment are marked "varies"; the rest are above).

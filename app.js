@@ -112,7 +112,7 @@ const key = s => norm(s).trim().toLowerCase();
 let T, CH, MOVES, TMT, mons, byName, MED_MON, MED_HB;
 // Bulk at level 100 (average IVs): HP × mean defense. Base-stat products underrate HP, which gains 110 more.
 const hp100 = hp => 2 * hp + 125, bulk100 = (hp, df, sd) => hp100(hp) * (df + sd + 20);
-const DEF = {target:'Eternatus',crit:'0',lens:'0',mon:'Garchomp',stab:['Dragon','Ground'],src:['L','T'],eggs:{},ab:'Rough Skin',nature:'',tera:'',orb:'auto',pas:false,cat:'auto',pool:'fe',defab:'reg',defpas:false,pin:[],keep:null};
+const DEF = {target:'Eternatus',crit:'0',lens:'0',multi:'0',mon:'Garchomp',stab:['Dragon','Ground'],src:['L','T'],eggs:{},ab:'Rough Skin',nature:'',tera:'',orb:'auto',pas:false,cat:'auto',pool:'fe',defab:'reg',defpas:false,pin:[],keep:null};
 let S = {...DEF, eggs: {}};
 // Natures: [raised, lowered] (×1.1 / ×0.9, applied to base stats)
 const NATURES = {Hardy: [], Lonely: ['at', 'df'], Brave: ['at', 'sp'], Adamant: ['at', 'sa'], Naughty: ['at', 'sd'],
@@ -212,6 +212,13 @@ const stageMult = s => s >= 0 ? (2 + s) / 2 : 2 / (2 - s);
 // Stat stages multiply the stat as in the game; what a boost costs (its turn) is counted in the timeline
 const atkV = s => stageMult(s);
 
+// The strikes a use of a move makes, as shares of its listed damage. Each Multi Lens turns a quarter of it into an extra
+// strike, and Parental Bond adds a strike at a quarter on top. Neither works on moves that already hit several times or
+// charge, or on a few more. Stat changes, statuses and what contact does to you come with every strike.
+const ONE_STRIKE = new Set(['Uproar', 'Rollout', 'Ice Ball']);
+const lensStrikes = C => [1 - 0.25 * S.multi, ...Array(+S.multi + C.A.has('Parental Bond')).fill(0.25)];
+const strikesOf = (mv, C) => mv.cat === 2 || mv.hits !== 1 || mv.is.charges || ONE_STRIKE.has(mv.name) ? [1] : lensStrikes(C);
+
 // Stat stages, valued the same way everywhere (attacks here, boosting moves in setupFx):
 //  - the stat you attack with, and the target's matching defense: atkV on your hits
 //  - Speed, Defense and Sp. Def: what they do to the damage you take (hp, in the HP system's units)
@@ -225,7 +232,9 @@ function statEffects(mv, C) {
   const ub = {a: 0, s: 0, d: 0, f: 0, e: 0};
   const notes = [];
   const atkStat = STAGE_OF[attackStat(mv, C)];
-  const defStat = mv.cat === 0 ? 'd' : 'f';
+  const defStat = mv.cat === 0 ? 'd' : 'f', strikes = strikesOf(mv, C), total = strikes.reduce((a, b) => a + b);
+  // What changing a stat with each strike does to the strikes after it in the same use
+  const within = st => strikes.reduce((t, y, j) => t + y * atkV(clampStage(j * st)), 0) / total;
   for (const [stats, stages, self, chance] of mv.sc || []) {
     let c = chance / 100;
     if (mv.mch > 0 && C.A.has('Sheer Force')) continue;
@@ -233,15 +242,18 @@ function statEffects(mv, C) {
     let st = stages;
     if (self && C.A.has('Contrary')) st = -st;
     if (self && C.A.has('Simple')) st *= 2;
-    st = clampStage(st);
+    const each = c * st, sure = c === 1;
+    st = clampStage(sure ? st * strikes.length : st);
     notes.push(`${c < 1 ? Math.round(c * 100) + '% ' : ''}${st > 0 ? '+' : '−'}${Math.abs(st)} ${self ? '' : 'target '}${[...stats].map(k => STAT_NAME[k]).join('/')}`);
     if (mv.cat === 2) continue;
+    // With a chance on each strike: that many more chances, or more stages once it's sure
+    if (!sure) { c *= strikes.length; if (c > 1) { st = clampStage(st * c); c = 1; } }
     for (const k of stats) {
       if (self && k in ub) ub[k] += c * st;
-      if (self && k === atkStat) { const y = 1 + c * C.w * (atkV(st) - 1); x *= y; ob *= y; }
+      if (self && k === atkStat) { const y = 1 + c * C.w * (atkV(st) - 1); x *= y * within(each); ob *= y; }
       else if (self && k === 'e') uhp -= c * C.w * C.firstGain(st) / C.hb;
       else if (self && (k === 'd' || k === 'f')) uhp += c * C.w * 0.5 * (1 / stageMult(st) - 1) / (k === 'd' ? C.pb : C.sb);
-      else if (!self && k === defStat) { const y = 1 + moreHits() * c * (atkV(-st) - 1); xt *= y; if (k === 'd') xd *= y; }
+      else if (!self && k === defStat) { const y = (1 + moreHits() * c * (atkV(-st) - 1)) * within(-each); xt *= y; if (k === 'd') xd *= y; }
       else if (!self && k === 'e') hp -= moreHits() * c * C.firstGain(-st) / C.hb;
     }
     if (!self && st < 0) drop = Math.max(drop, c);
@@ -330,7 +342,7 @@ function ctx() {
   // an even mix of the two
   let pb = bulk100(m.hp, df, df) / MED_HB, sb = bulk100(m.hp, sd, sd) / MED_HB, hb = 2 / (1 / pb + 1 / sb);
   // The damage formula against these targets: sets HITS, which the timeline and the rest use
-  const R = rowsFor(), W = R.reduce((t, r) => t + r.w, 0), top = Math.max(at, sa), bat = fights().map(k => battleStats(k, top, R, W));
+  const R = rowsFor(), W = R.reduce((t, r) => t + r.w, 0), top = Math.max(at, sa), strikes = lensStrikes({A}), bat = fights().map(k => battleStats(k, top, R, W, strikes));
   HITS = Object.fromEntries(fights().map((k, i) => [k, bat[i].hits]));
   const chip = orbChip(orb, A);
   // Abilities that cut the damage you take count as bulk
@@ -356,7 +368,7 @@ function ctx() {
   const phi = r => bat.reduce((t, b) => t + b.phi(r), 0) / bat.length, r0 = (1 - 0.5 / Math.max(1, hitsPer())) / hb + chip / HIT_HP();
   const lam = Math.log(lifeWith(Math.max(0, r0 - 0.25), 0, 0) / lifeWith(Math.max(0, r0 - 0.25) + 0.5, 0, 0)) / 0.5, lamGain = Math.log(lifeWith(r0, 0.15, 0) / lifeWith(r0, 0, 0)) / 0.15;
   // What differs by kind of fight
-  const byFight = TLs.map((x, i) => { const u = wxAb === 'Mega Sol' ? 1 : x.share(5); return {kind: fights()[i], TL: x, T: x.T, hits: bat[i].hits, phi: bat[i].phi, turns: bat[i].turns, fldU: tr ? x.share(5) : u, abSt: abilityStages(m, A, proto, x, bat[i].hits, R, W, sps)}; });
+  const byFight = TLs.map((x, i) => { const u = wxAb === 'Mega Sol' ? 1 : x.share(5); return {kind: fights()[i], TL: x, T: x.T, hits: bat[i].hits, phi: bat[i].phi, turns: bat[i].turns, turnsBy: bat[i].turnsBy, fldU: tr ? x.share(5) : u, abSt: abilityStages(m, A, proto, x, bat[i].hits, R, W, sps)}; });
   return {byFight, m, A, abSt, at, sa, sp, sps, T, TL, phi, lam, lamGain, w: T / (T + 1), firstGain, df, nature, natDef, top: Math.max(at, sa), mold: [...A].some(a => MOLD.has(a)),
     types: m.t, hb, pb, sb, orb, chip, tera: ORDER.includes(S.tera) ? S.tera : '', wx, wxAb, wxU, proto,
     tr, trAb, fld: wx + (tr ? '|' + tr : ''), fldU: tr ? TL.share(5) : wxU,
@@ -505,8 +517,8 @@ function powerMult(mv, type, before, C) {
     const fb = FLAGBOOST[a]; if (fb && mv.is[fb[0]]) pm *= fb[1];
     const tb = TYPEBOOST[a]; if (tb && tb[0] === type) pm *= tb[1];
   }
-  // Parental Bond: a second hit at a quarter power, on single-hit moves that don't charge
-  if (A.has('Parental Bond') && mv.hits === 1 && !mv.is.charges) pm *= 1.25;
+  // Parental Bond's second strike
+  pm *= strikesOf(mv, C).reduce((a, b) => a + b);
   // Sword of Ruin / Beads of Ruin: the target's Defense / Sp. Def ×0.75 (Psyshock and Body Press hit Defense)
   if (A.has('Sword of Ruin') && (mv.cat === 0 || body)) pm *= 4 / 3;
   if (A.has('Beads of Ruin') && mv.cat === 1 && !body) pm *= 4 / 3;
@@ -556,7 +568,9 @@ function statusesOf(mv, C) {
     const hs = HIT_STATUS_AB[a];
     if (hs && mv.cat !== 2 && (!hs[2] || mv.is.contact) && !(a === 'Stench' && st.some(([k]) => k.includes('flinch')))) st.push([hs[0], hs[1]]);
   }
-  return st;
+  // Each strike has its own chance
+  const n = strikesOf(mv, C).length;
+  return n > 1 ? st.map(([ks, c]) => [ks, 1 - (1 - c) ** n]) : st;
 }
 
 // The move as you use it: final type, STAB, and k, a power index (1 = neutral 80-power hit)
@@ -573,7 +587,7 @@ function eff(mv, C) {
   // on top of expected hits, the chance the first hit lands counts again at power 0.5 (70% -> 0.59 overall).
   const sl = C.A.has('Skill Link'), hf = hitFactor(mv, acc / 100, sl) * Math.min(1, acc / 100) ** 0.5;
   // ng: gain against a target with No Guard, which makes every move hit it too
-  return {...mv, raw: mv.raw || mv, type, mvType: mv.type, stab, pacc: acc, pc, crit, ...priorityOf(mv, type, C), st: statusesOf(mv, C),
+  return {...mv, raw: mv.raw || mv, strikes: strikesOf(mv, C), type, mvType: mv.type, stab, pacc: acc, pc, crit, ...priorityOf(mv, type, C), st: statusesOf(mv, C),
     tf: se.time / Math.min(1, acc / 100) ** 1.5, fx: se.notes, ob: se.ob || 1, ub: se.ub || null, uhp: se.ub ? se.uhp : 0, hf, xt: se.xt, xd: se.xd, drop: se.drop, hp: se.hp, ng: hf > 0 ? hitFactor(mv, 1, sl) / hf : 1,
     k: mv.power / 80 * pm * powerMult(mv, type, before, C) * crit * hf * stat * se.x};
 }
@@ -708,7 +722,7 @@ function extra(e, r, C) {
   x *= situationalPower(e, r, C, pf);
   // Multiscale / Shadow Shield halve hits at full HP: about 60% of the hits you open with; a multi-hit move
   // takes the halving on its first hit only
-  if (abs.includes('Multiscale') || abs.includes('Shadow Shield')) x *= 1 - 0.3 / Math.max(1, e.hits);
+  if (abs.includes('Multiscale') || abs.includes('Shadow Shield')) x *= 1 - 0.3 * (e.strikes.length > 1 ? e.strikes[0] : 1 / Math.max(1, e.hits));
   // Analytic: ×1.3 when you move last (priority aside, by Speed against this target)
   if (C.A.has('Analytic') && e.pri <= 0) x *= 1 + 0.3 * (e.pri < 0 ? 1 : 1 - pf);
   // Your terrain, on grounded targets (not Flying, no Levitate): Rising Voltage doubles in Electric Terrain, Misty
@@ -727,7 +741,7 @@ function extra(e, r, C) {
       if (cs && !C.orb && ![...C.A].some(b => ORB_AB[b])) {
         const cost = cs.reduce((t, k) => t + (C.types.some(ty => (TYPE_SAFE[k] || []).includes(ty)) || [...C.A].some(b => (AB_SAFE[b] || []).includes(k))
           || (a === 'Effect Spore' && C.types.includes('Grass')) ? 0 : k === 'brn' && e.cat === 0 ? 0.25 : STATUS_COST[k]), 0) / cs.length;
-        x *= 1 - 0.3 * cost;
+        x *= 1 - (1 - 0.7 ** e.strikes.length) * cost;
       }
     }
   }
@@ -816,7 +830,7 @@ function moveHp(e, r, C, y) {
   const seed = e.is.leechSeed ? dotsOn(e, r, C) : [];
   const heal = ((e.drain || 0) + (seed.length ? STATUS_CHIP.seed * seed[0][2] * avgFights(k => {
     const F = C.byFight.find(x => x.kind === k);
-    return attacksWith(F.turns(F.phi(r) * y * e.tf) * e.tf, seed) - 1;
+    return attacksWith(F.turnsBy(e)(F.phi(r) * y * e.tf) * e.tf, seed) - 1;
   }) : 0)) * ratio;
   if (heal && !ooze) gain = Math.min(1, heal);
   else if (heal && !guard) ko += heal / HIT_HP();
@@ -824,7 +838,7 @@ function moveHp(e, r, C, y) {
   for (const [kinds, c] of e.st || []) for (const k of kinds) if (statusLands(k, e, r, C, abs))
     hp -= c / kinds.length * moreHits() / C.hb * (k === 'flinch' ? (e.pri < 0 ? 0 : pf0) : k === 'brn' ? 0.5 * physShare(r.m) : statusStop(k, r, C, pf0));
   // Rough Skin and Iron Barbs: 1/8 of your HP each hit
-  if (e.is.contact && !guard && abs.some(a => CONTACT_HP.has(a))) hp += 0.125 / HIT_HP() * Math.min(5, e.hits === 3.1 && C.A.has('Skill Link') ? 5 : e.hits);
+  if (e.is.contact && !guard && abs.some(a => CONTACT_HP.has(a))) hp += 0.125 / HIT_HP() * Math.min(5, e.hits === 3.1 && C.A.has('Skill Link') ? 5 : Math.max(e.hits, e.strikes.length));
   return [hp, ko, gain];
 }
 
@@ -1028,8 +1042,23 @@ const TWO_BARS = 1 / 8;
 //  - hits: attacks a target takes, on average, from a best set at that stat
 const battleMemo = new Map();
 const TURN_STEP = 32, TURN_LOW = 5, TURN_N = 32 * 10, SPREAD = [-0.14, -0.09, -0.05, -0.015, 0.015, 0.05, 0.09, 0.14];
-function battleStats(kind, top, R, W) {
-  const id = [kind, top, S.pool, S.target, S.defab, S.defpas].join('|');
+// Attacks to get through a boss's health bars, a hit taking the share h of one, when each comes as several strikes: what
+// stops at the end of a bar is only that strike
+function barsDown(h, strikes, bars) {
+  const total = strikes.reduce((a, b) => a + b);
+  let n = 0, down = 0, left = 1;
+  while (down < bars) {
+    n++;
+    for (const y of strikes) {
+      const over = h * y / total - left;
+      if (over < -1e-9) { left = -over; continue; }
+      down += 1 + (over >= 2 ? Math.floor(Math.log2(over)) : 0); left = 1;
+    }
+  }
+  return n;
+}
+function battleStats(kind, top, R, W, strikes) {
+  const id = [kind, top, strikes.join(), S.pool, S.target, S.defab, S.defpas].join('|');
   if (battleMemo.has(id)) return battleMemo.get(id);
   const bars = kind === 'one' ? enemies('one').length : 1, foe = FOE[kind], memo = new Map();
   const shares = r => {
@@ -1050,7 +1079,8 @@ function battleStats(kind, top, R, W) {
   }
   // turns(z): turns to knock out a target when a hit takes the share z of its HP (of one health bar, for a single
   // boss) on average: whole hits, averaged over the run and over damage rolls, IVs and natures
-  const mid = shares({m: MED_MON}), table = new Float64Array(TURN_N + 2);
+  const mid = shares({m: MED_MON}), turnsFor = parts => {
+  const table = new Float64Array(TURN_N + 2);
   for (let j = 0; j < table.length; j++) {
     const z = 2 ** (j / TURN_STEP - TURN_LOW);
     for (const p of mid) for (const v of SPREAD) {
@@ -1058,12 +1088,16 @@ function battleStats(kind, top, R, W) {
       let n = Math.ceil(1 / h - 1e-9);
       // A hit stops at the end of a boss's health bar, unless what's left over is worth 2 more bars (it then breaks 1
       // more), 4 (2 more) and so on
-      if (kind === 'one' && h >= 3) n = 1 / Math.min(bars, 1 + Math.floor(Math.log2(h - 1)));
+      if (kind === 'one' && parts.length > 1) n = barsDown(h, parts, bars) / bars;
+      else if (kind === 'one' && h >= 3) n = 1 / Math.min(bars, 1 + Math.floor(Math.log2(h - 1)));
       table[j] += (kind === 'tough' ? n + TWO_BARS * Math.max(0, 2 - n) : n) / mid.length / SPREAD.length;
     }
   }
-  const turns = z => { const x = Math.max(0, Math.min(TURN_N, (Math.log2(z) + TURN_LOW) * TURN_STEP)), j = x | 0; return table[j] + (table[j + 1] - table[j]) * (x - j); };
-  const out = {turns, phi: r => shares(r).avg, hits: hits / W / RUN_WAVES.length / SET_HITS.length};
+  return z => { const x = Math.max(0, Math.min(TURN_N, (Math.log2(z) + TURN_LOW) * TURN_STEP)), j = x | 0; return table[j] + (table[j + 1] - table[j]) * (x - j); };
+  };
+  // turnsBy: the same for an attack by its strikes, which only matter to a boss's health bars
+  const turns = turnsFor([1]), several = kind === 'one' && strikes.length > 1 ? turnsFor(strikes) : turns;
+  const out = {turns, turnsBy: e => e.strikes.length > 1 ? several : turns, phi: r => shares(r).avg, hits: hits / W / RUN_WAVES.length / SET_HITS.length};
   if (battleMemo.size > 200) battleMemo.clear();
   battleMemo.set(id, out);
   return out;
@@ -1113,16 +1147,16 @@ const catOK = m => m.cat === 2 || S.cat === 'auto' || (S.cat === 'phys' ? m.cat 
 // Entry hazards. In PokeRogue they stay up on the enemy side across wild battles until a trainer battle or a new biome,
 // so later targets arrive chipped and every move gains. Set on the first enemy of a stretch, they meet all the ones
 // after it (see enemies); a single boss is already in. Spikes stack: each hit of Ceaseless Edge adds a layer, up to 3,
-// counted as one for each enemy before.
+// counted as one for each enemy before (with Multi Lens, one a strike).
 const SPIKES_CHIP = [0, 1 / 8, 1 / 6, 1 / 4];
 function hazardOf(mv, C) {
   if (C.A.has('Sheer Force') && mv.mch > 0) return '';
   return mv.is.stealthRock ? 'S' : mv.is.spikes ? (mv.cat === 2 ? 'U' : 'T') : '';
 }
-function hazardTable(R) {
+function hazardTable(R, C) {
   // What a chip of chip(k) of its HP, on the (k + 1)th enemy, multiplies your damage by: the average over a stretch
   const gain = chip => 2 ** avgFights(kind => kind === 'one' ? 0 : enemies(kind).reduce((t, p, k) => t - (k && p * Math.log2(1 - chip(k))), 0) / enemyCount(kind));
-  const T = gain(k => SPIKES_CHIP[Math.min(3, k)]), U = gain(() => SPIKES_CHIP[1]), rock = {};
+  const T = gain(k => SPIKES_CHIP[Math.min(3, k * lensStrikes(C).length)]), U = gain(() => SPIKES_CHIP[1]), rock = {};
   const over = (r, g) => r.abs.includes('Magic Guard') ? 1 : g, ground = (r, g) => over(r, r.m.t.includes('Flying') || r.abs.includes('Levitate') ? 1 : g);
   const rockOn = r => { const x = Math.min(0.5, 0.125 * r.m.t.reduce((p, d) => p * CH[d].Rock, 1)); return rock[x] ??= gain(() => x); };
   // S: Stealth Rock, T: Spikes from an attack, U: Spikes itself, used once for one layer
@@ -1149,7 +1183,7 @@ function screenCut(m, r, C) {
 // only: the keys of a set, to get just its score ({abs}), many times faster than looking for sets
 function compute(only) {
   const C = ctx(), R = rowsFor(), W = R.reduce((s, r) => s + r.w, 0);
-  const pool = movePool(C), HZ = hazardTable(R);
+  const pool = movePool(C), HZ = hazardTable(R, C);
   const byKey = new Map(pool.map(m => [m.key, m])), pinned = S.pin.map(k => byKey.get(k)).filter(Boolean).map(m => eff(m, C));
   // A weather ability makes weather moves pointless (or, against harsh sun / heavy rain, failing)
   // Not Terastallized: Tera Blast is tried in each Tera type it would add coverage in (keys like m123:Fire), so
@@ -1288,7 +1322,7 @@ function compute(only) {
         const raw = o.y[i] * (unaware[i] ? 1 : mul) / (c.ub ? c.ob : 1), ph = F.ph[i] * (c.sk === 6 ? F.foul[i] : 1) * (P.H.length ? hzMul(i, P.H) : 1);
         // On a tie, the attack costing less HP, then the stronger one
         // h: without its damage over time. A boss already has the status on all but its first health bar
-        L.h[i] = raw > 0 ? F.turns(ph * raw * o.tf) * o.tf : F.turns(0);
+        L.h[i] = raw > 0 ? F.turnsBy(o.e)(ph * raw * o.tf) * o.tf : F.turns(0);
         L.t[i] = raw > 0 && dots(o) ? attacksWith(L.h[i], dots(o)[i], F.kind === 'one' ? 1 : 0) : L.h[i];
         L.lt[i] = Math.log2(L.t[i]);
         L.y[i] = 1e-3 * Math.log2(Math.max(raw, 0.125));
@@ -1297,7 +1331,7 @@ function compute(only) {
     }
     return L;
   };
-  const linesOf = (q, P, atk = P.atk) => { let b = -1; return atk.map(c => { const L = lineOf(c, q, P); return {L, b: c.ub ? ++b : -1, ob: c.ub ? c.ob : 1}; }); };
+  const linesOf = (q, P, atk = P.atk) => { let b = -1; return atk.map(c => { const L = lineOf(c, q, P); return {L, b: c.ub ? ++b : -1, ob: c.ub ? c.ob ** P.keen : 1}; }); };
   const bestHit = (i, lines, F) => {
     let top = 0;
     used = -1; atkOf = null; hitTurns = F.turns(0);
@@ -1309,22 +1343,36 @@ function compute(only) {
   };
   const stageMults = fx => { fx.ma = atkV(fx.st.a); fx.ms = atkV(fx.st.s); fx.md = atkV(fx.st.d); fx.mh = Math.max(C.at * fx.ma, C.sa * fx.ms) / C.top; };
   // Stages from attacks that raise or lower your own stats (Torch Song, Close Combat). Each use adds to them, so like Moxie they
-  // build up: with the attack used on a share u of targets, the average attack has had u × TL.before of them. They add to the boosting move's and your abilities'
-  // stages, and help every hit that uses the stat. It's used a little more than
+  // build up: with the attack used on a share u of targets, the nth attack of a stretch has had u × (n − 1) of them. They add to the boosting move's and your abilities'
+  // stages, up to 6, and help every hit that uses the stat. It's used a little more than
   // where it hits hardest, for the boost (ob).
+  // keen: how far to go out of your way for it (1: by what the boost is worth to one later stretch, 0: not at all). With
+  // several strikes a use gives 2 or 3 stages, so you soon have enough: the best of a few is taken.
   const buildUp = P => {
+    if (!P.ups.some(c => c.m.strikes.length > 1)) return builtUp({...P, keen: 1});
+    return [1, 0.5, 0.25, 0].map(keen => builtUp({...P, keen})).map(t => [total(t), t]).sort((a, b) => b[0] - a[0])[0][1];
+  };
+  const builtUp = P => {
     const u = P.ups.map(() => 0);
-    for (const q of P.parts) { stageMults(q.fx); const lines = linesOf(q, P); for (const i of rows) { bestHit(i, lines, P.F); if (used >= 0) u[used] += q.p * R[i].w / rowsW; } }
+    // held: against a single boss, the one each part uses. It's also what hits the boss in the score, or another attack
+    // would get the boosts without the turns spent on them. With more enemies, boosts from one carry to the next
+    const held = P.parts.map(q => {
+      const on = new Int8Array(N).fill(-1);
+      stageMults(q.fx);
+      const lines = linesOf(q, P);
+      for (const i of rows) { bestHit(i, lines, P.F); on[i] = used; if (used >= 0) u[used] += q.p * R[i].w / rowsW; }
+      return on;
+    });
     const up = k => u.reduce((s, x, b) => s + x * P.ups[b].ub[k], 0);
-    return {...P, parts: P.parts.map(q => {
-      const m = P.F.TL.before, st = {...q.fx.st}, dm = [...q.fx.dm];
+    return {...P, parts: P.parts.map((q, j) => {
+      const st = {...q.fx.st}, dm = [...q.fx.dm];
       let pos = q.fx.pos;
       for (const k in st) {
-        const v = clampStage(st[k] + up(k) * m);
+        const by = up(k), v = by ? P.F.TL.odds.reduce((t, p, n) => t + p * clampStage(st[k] + by * n), 0) : st[k];
         if (k === 'd' || k === 'f') dm[k === 'd' ? 0 : 1] *= stageMult(st[k]) / stageMult(v);
         pos += Math.max(0, v) - Math.max(0, st[k]); st[k] = v;
       }
-      return {...q, fx: {...q.fx, st, pos, dm}};
+      return {...q, held: P.F.kind === 'one' ? held[j] : null, fx: {...q.fx, st, pos, dm}};
     })};
   };
   // Whether you'd get through a target that costs this much HP. If not, status moves and Protect only drag out a fight
@@ -1354,6 +1402,7 @@ function compute(only) {
       for (const i of rows) {
         let b = -1, top = 0;
         for (let k = 0; k < n; k++) { const z = zs[k][i] * obs[k]; if (z > top) { top = z; b = k; } }
+        if (q.held && q.held[i] >= 0) b = lines.findIndex(x => x.b === q.held[i]);
         let hit = b < 0 ? none : ts[b][i], turns = hit + over, drained = b < 0 ? 0 : os[b].gain[i], seeded = 0;
         const w = R[i].w;
         const taken = Math.max(0, turns - (b < 0 ? 0 : always[b] + bySpeed[b] * first[i])) * tkHit[i];
@@ -1766,7 +1815,7 @@ function renderControls(C, R) {
   $('nature').value = NATURES[S.nature] ? S.nature : '';
   $('pas').checked = S.pas; $('pas').disabled = !C.m.p;
   $('paslbl').textContent = C.m.p ? `Passive unlocked (${C.m.p})` : 'Passive unlocked';
-  for (const id of ['pool', 'defab', 'lens', 'crit', 'tera', 'orb']) $(id).value = S[id];
+  for (const id of ['pool', 'defab', 'lens', 'multi', 'crit', 'tera', 'orb']) $(id).value = S[id];
   $('orbnote').textContent = orbNote(C);
   $('teranote').hidden = !C.tera;
   $('teranote').textContent = `Counted as Terastallized on ${teraShareLabel()}${teraShare() < 1 ? ', and not the rest of the time' : ''}: PokeRogue gives one Tera every 10 waves, and it ends at the next trainer battle or biome.`;
@@ -1960,7 +2009,7 @@ function init() {
   $('plan').addEventListener('click', e => { const b = e.target.closest('[data-plan]'); if (!b) return; const p = planRes[+b.dataset.plan]; S.cat = p.cat; S.nature = p.nature; render(); });
   $('pas').addEventListener('change', e => { S.pas = e.target.checked; render(); });
   $('defpas').addEventListener('change', e => { S.defpas = e.target.checked; render(); });
-  for (const id of ['pool', 'defab', 'lens', 'crit', 'tera', 'orb']) $(id).addEventListener('change', e => { S[id] = e.target.value; render(); });
+  for (const id of ['pool', 'defab', 'lens', 'multi', 'crit', 'tera', 'orb']) $(id).addEventListener('change', e => { S[id] = e.target.value; render(); });
   render();
 }
 
