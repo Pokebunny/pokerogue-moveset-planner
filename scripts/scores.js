@@ -5,28 +5,7 @@
 // Each Pokémon is scored on the default settings, and once more on settings that rotate through the options.
 const fs = require('fs'), os = require('os'), path = require('path');
 const {Worker, isMainThread, parentPort} = require('worker_threads');
-const ROOT = path.join(__dirname, '..');
-
-// app.js is one block that ends by loading the data and drawing the page: keep the scoring, swap the loading
-function load() {
-  const src = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8').replace(/\r\n/g, '\n');
-  const cut = src.indexOf('\nlet D;\n'), tail = src.slice(cut);
-  const a = tail.indexOf('T = D.types'), b = tail.indexOf('if (!byName.has(');
-  if (cut < 0 || a < 0 || b < 0) throw new Error('app.js has changed shape: update load() in scripts/scores.js');
-  const data = fs.readFileSync(path.join(ROOT, 'data/pokerogue.json'), 'utf8');
-  return new Function('localStorage', 'document', 'DATA', src.slice(0, cut) + '\nlet D = JSON.parse(DATA);\n' + tail.slice(a, b)
-    + '\nreturn {S, DEF, mons, setMon, compute};}')({getItem: () => null, setItem() {}}, {getElementById: () => ({})}, data);
-}
-
-const POOLS = ['fe', 'tough', 'one', 'all'], TERAS = ['', 'Fire', '', 'Water', 'Fairy', '', 'Ground'];
-const NATS = ['', 'Modest', 'Adamant', 'Timid', 'Lonely'], CATS = ['auto', 'auto', 'phys', 'spec'], TARGETS = ['Eternatus', 'Garchomp', 'Blissey', 'Toxapex'];
-function settings(m, i, varied) {
-  if (!varied) return {ab: m.a.find(Boolean) || ''};
-  const abs = m.a.filter(Boolean), at = (list, k) => list[Math.floor(i / k) % list.length];
-  return {ab: abs[i % abs.length] || '', pas: i % 2 === 0, pool: POOLS[i % 4], target: at(TARGETS, 5), tera: TERAS[i % 7], nature: at(NATS, 3),
-    cat: at(CATS, 2), lens: String(i % 4), multi: String(at([0, 1, 0, 2], 5)), crit: String(at([0, 0, 1, 2], 4)),
-    defab: at(['reg', 'hid', 'off'], 7), defpas: i % 13 === 0, orb: at(['auto', 'none', 'brn', 'tox'], 6)};
-}
+const {ROOT, load, settings, bestSet} = require('./load');
 
 if (!isMainThread) {
   const {S, DEF, mons, setMon, compute} = load(), rnd = x => Number.isFinite(x) ? +x.toFixed(9) : String(x);
@@ -36,7 +15,7 @@ if (!isMainThread) {
     setMon(m.n);
     Object.assign(S, settings(m, i, varied));
     const r = compute();
-    parentPort.postMessage([`${m.n}${varied ? ' (varied)' : ''}`, {score: rnd(r.abs), set: [...(r.combos[0] && r.combos[0].kept || r.base), ...(r.combos[0] ? r.combos[0].ids : [])].map(x => x.name),
+    parentPort.postMessage([`${m.n}${varied ? ' (varied)' : ''}`, {score: rnd(r.abs), set: bestSet(r).map(x => x.name),
       moves: Object.fromEntries(r.singles.map(s => [s.c.name, rnd(s.g)]))}]);
   });
 } else {

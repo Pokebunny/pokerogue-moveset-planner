@@ -21,6 +21,12 @@ jobs:
           git clone --depth 1 --filter=blob:none --sparse https://github.com/pagefaultgames/pokerogue-locales ../locales
           git -C ../locales sparse-checkout set en
       - run: python3 scripts/extract.py ../pokerogue ../locales data/pokerogue.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      # A push to main goes live, so new data that breaks the planner stops here and the site keeps the old data
+      - name: Check the planner still works with it
+        run: git diff --quiet -- data/ || node scripts/check.js
       - name: Commit if the data changed
         run: |
           git diff --quiet -- data/ && exit 0
