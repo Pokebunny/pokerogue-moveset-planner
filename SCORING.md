@@ -594,8 +594,9 @@ statused also blocks other statuses; that isn't counted.
 ## Natures and physical, special or mixed
 
 Your nature raises one stat by 10% and lowers another, which moves your
-attacking stats, Speed and bulk. The default is Adamant for physical
-attackers, Modest for special ones, and neutral when Attack and Sp. Atk tie.
+attacking stats, Speed and bulk. The default is the nature of the best plan
+below. Until the plans have been compared, which takes a moment, it's a guess by
+whichever attacking stat is higher.
 
 Above the movesets, the planner finds the best full moveset three ways and
 compares them on total damage, which is where your attacking stats and nature
@@ -603,9 +604,12 @@ count:
 
 | Plan | Moves | Nature |
 |---|---|---|
-| Physical | Physical only | Adamant |
-| Special | Special only | Modest |
+| Physical | Physical only | Adamant, or Jolly |
+| Special | Special only | Modest, or Timid |
 | Mixed | Either | Lonely or Mild (raises the attack the better single-category plan uses, lowers Defense) |
+
+The better of the physical and special sets is also tried with the nature that
+raises Speed, and keeps it if it scores higher.
 
 Mixed is recommended only if it beats the better single-category plan by 3%,
 since its lowered Defense costs more than the planner counts.

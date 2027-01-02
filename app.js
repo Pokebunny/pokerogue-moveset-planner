@@ -122,6 +122,8 @@ const NATURES = {Hardy: [], Lonely: ['at', 'df'], Brave: ['at', 'sp'], Adamant: 
 const NAT_STAT = {at: 'Atk', df: 'Def', sa: 'Sp. Atk', sd: 'Sp. Def', sp: 'Speed'};
 const natLabel = n => NATURES[n].length ? `${n} (+${NAT_STAT[NATURES[n][0]]} −${NAT_STAT[NATURES[n][1]]})` : `${n} (no change)`;
 try { Object.assign(S, JSON.parse(localStorage.getItem('stabcov2') || '{}')); } catch (e) {}
+// A plan picked for an earlier Pokémon used to leave its attack type behind
+if (!S.nature) S.cat = 'auto';
 if (S.pool === 'e4' || S.pool === 'gym') S.pool = 'tough';
 const save = () => { try { localStorage.setItem('stabcov2', JSON.stringify(S)); } catch (e) {} };
 let sel = null;
@@ -316,8 +318,8 @@ function ctx() {
   const A = new Set([S.ab, S.pas && m ? m.p : ''].filter(Boolean)), orb = curOrb = orbOf(m, A);
   const atMul = (A.has('Huge Power') || A.has('Pure Power') ? 2 : 1) * (A.has('Gorilla Tactics') || A.has('Hustle') ? 1.5 : 1)
     * ((orb || A.has('Comatose')) && A.has('Guts') ? 1.5 : 1);
-  // Nature: the one picked, else Adamant for physical attackers, Modest for special ones, neutral on a tie
-  const natDef = !m || m.at * atMul === m.sa ? 'Hardy' : m.at * atMul > m.sa ? 'Adamant' : 'Modest', nature = NATURES[S.nature] ? S.nature : natDef;
+  // Nature: the one picked, else the best plan's (see plans). Until that's worked out, a guess by the higher attack
+  const natDef = m && planNature() || (!m || m.at * atMul === m.sa ? 'Hardy' : m.at * atMul > m.sa ? 'Adamant' : 'Modest'), nature = NATURES[S.nature] ? S.nature : natDef;
   const nm = k => NATURES[nature][0] === k ? 1.1 : NATURES[nature][1] === k ? 0.9 : 1;
   const at = (m ? m.at : 100) * nm('at') * atMul, sa = (m ? m.sa : 100) * nm('sa');
   const df = (m ? m.df : 100) * nm('df') * (orb && A.has('Marvel Scale') ? 1.5 : 1), sd = (m ? m.sd : 100) * nm('sd');
@@ -1804,7 +1806,13 @@ const altsHtml = list => !list.length ? '' : `<div class="alts"><span>Close:</sp
 // it only wins on what its other-category moves add; it must beat that plan by 3% to be recommended.
 const planList = out => [['phys', 'Adamant', 'Physical'], ['spec', 'Modest', 'Special'],
   ['auto', out.length > 1 && out[0].abs < out[1].abs ? 'Mild' : 'Lonely', 'Mixed']];
+// The better single-category set is then tried with the nature that raises Speed instead (Jolly or Timid).
 let planKey = '', planRes = null, planJob = 0;
+const planKeyNow = () => JSON.stringify({...S, cat: 0, nature: 0});
+const planPure = () => planRes[0].abs >= planRes[1].abs ? planRes[0] : planRes[1];
+const planRec = () => planRes[2].abs > planPure().abs + Math.log2(1.03) ? planRes[2] : planPure();
+// The default nature: the recommended plan's, or that of the plan you picked; none until they've been compared
+const planNature = () => planRes && planKey === planKeyNow() ? (S.cat === 'auto' ? planRec() : planRes.find(p => p.cat === S.cat)).nature : '';
 function orbNote(C) {
   const A = C.A, blocked = (S.orb === 'brn' || S.orb === 'tox') && !C.orb;
   if (blocked) return `Your type or ability blocks the ${S.orb === 'brn' ? 'burn' : 'poison'}, so it does nothing.`;
@@ -1827,10 +1835,9 @@ function plans() {
   const box = $('plan'), C = ctx();
   if (!C.m) { box.hidden = true; return; }
   box.hidden = false;
-  const k = JSON.stringify({...S, cat: 0, nature: 0});
+  const k = planKeyNow(), job = ++planJob;
   const show = () => {
-    const pure = planRes[0].abs >= planRes[1].abs ? planRes[0] : planRes[1];
-    const rec = planRes[2].abs > pure.abs + Math.log2(1.03) ? planRes[2] : pure;
+    const pure = planPure(), rec = planRec();
     const cur = planRes.findIndex(p => S.cat === p.cat && (S.nature || C.natDef) === p.nature);
     const pct = p => { const d = (2 ** (p.abs - rec.abs) - 1) * 100; return Math.abs(d) < 0.05 ? 'same set' : (d < 0 ? '−' : '+') + Math.abs(d).toFixed(Math.abs(d) < 10 ? 1 : 0) + '% knockouts'; };
     box.innerHTML = `<p><b>${rec.label} set (${rec.nature})</b> is the best plan${rec === pure && planRes[2].abs > pure.abs + Math.log2(1.0005) ? ': mixing adds too little to be worth it' : ''}.</p><div class="plans">${planRes.map((p, i) =>
@@ -1838,14 +1845,29 @@ function plans() {
   };
   if (k === planKey && planRes) return show();
   box.innerHTML = '<p class="note">Comparing physical, special and mixed sets…</p>';
-  const job = ++planJob, out = [];
+  const out = [];
   const step = i => {
     if (job !== planJob) return;
-    const [cat, nature, label] = planList(out)[i], keep = [S.cat, S.nature];
-    S.cat = cat; S.nature = nature;
-    try { out.push({cat, label, nature, abs: compute().abs}); } finally { [S.cat, S.nature] = keep; }
-    if (i < 2) setTimeout(() => step(i + 1), 0);
-    else { planKey = k; planRes = out; show(); }
+    const keep = [S.cat, S.nature, S.pin];
+    try {
+      if (i < 3) {
+        const [cat, nature, label] = planList(out)[i];
+        S.cat = cat; S.nature = nature;
+        const r = compute(), c = r.combos[0];
+        out.push({cat, label, nature, abs: r.abs, set: [...(c && c.kept || r.base), ...(c ? c.ids : [])].map(m => m.key)});
+      } else {
+        // The same set again, so only its score is worked out (Tera Blast in a type it picked can't be added as it is)
+        const p = out[0].abs >= out[1].abs ? out[0] : out[1], nature = p.cat === 'phys' ? 'Jolly' : 'Timid';
+        S.cat = p.cat; S.nature = nature;
+        if (!p.set.some(x => x.includes(':'))) S.pin = p.set;
+        const abs = compute().abs;
+        if (abs > p.abs) Object.assign(p, {nature, abs});
+      }
+    } finally { [S.cat, S.nature, S.pin] = keep; }
+    if (i < 3) { setTimeout(() => step(i + 1), 0); return; }
+    planKey = k; planRes = out;
+    // The default nature may have been a wrong guess: show the sets with the right one
+    if (!NATURES[S.nature] && planNature() !== C.nature) render(); else show();
   };
   setTimeout(() => step(0), 0);
 }
@@ -1929,7 +1951,7 @@ function render() {
 function setMon(name) {
   const m = byName.get(key(name));
   if (!m || m.n === S.mon) return false;
-  S.mon = m.n; S.stab = [...m.t]; S.pin = []; S.drop = []; S.ab = m.a.find(Boolean) || ''; S.nature = ''; S.tera = '';
+  S.mon = m.n; S.stab = [...m.t]; S.pin = []; S.drop = []; S.ab = m.a.find(Boolean) || ''; S.nature = ''; S.cat = 'auto'; S.tera = '';
   return true;
 }
 
@@ -1969,7 +1991,7 @@ function init() {
   $('target').addEventListener('change', e => { const t = byName.get(key(e.target.value)); if (t && t.n !== S.target) { S.target = t.n; render(); } });
   $('mode').addEventListener('change', e => { S.mode = e.target.value; S.pin = []; render(); });
   $('ab').addEventListener('change', e => { S.ab = e.target.value; render(); });
-  $('nature').addEventListener('change', e => { S.nature = e.target.value; render(); });
+  $('nature').addEventListener('change', e => { S.nature = e.target.value; if (!S.nature) S.cat = 'auto'; render(); });
   $('plan').addEventListener('click', e => { const b = e.target.closest('[data-plan]'); if (!b) return; const p = planRes[+b.dataset.plan]; S.cat = p.cat; S.nature = p.nature; render(); });
   $('pas').addEventListener('change', e => { S.pas = e.target.checked; render(); });
   $('defpas').addEventListener('change', e => { S.defpas = e.target.checked; render(); });
