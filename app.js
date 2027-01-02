@@ -344,6 +344,7 @@ function ctx() {
   // The damage formula against these targets: sets HITS, which the timeline and the rest use
   const R = rowsFor(), W = R.reduce((t, r) => t + r.w, 0), top = Math.max(at, sa), strikes = lensStrikes({A}), bat = fights().map(k => battleStats(k, top, R, W, strikes));
   HITS = Object.fromEntries(fights().map((k, i) => [k, bat[i].hits]));
+  PACE = Object.fromEntries(fights().map(k => [k, battleStats(k, Math.max(m.at, m.sa) * 1.1, R, W, strikes).hits]));
   const chip = orbChip(orb, A);
   // Abilities that cut the damage you take count as bulk
   lifeRule = [...A].map(a => FULL_HP_AB[a]).find(Boolean) || '';
@@ -761,7 +762,10 @@ function extra(e, r, C) {
 // takes, by the damage formula, from an average fully evolved Pokémon: 0.25 in the wild, 0.33 from a trainer's.
 // FAINT: for the timeline only (boostEnd), your chance of fainting in a turn for each full HP bar lost a turn.
 const HIT = {wild: 0.25, tough: 0.33, one: 0.33}, HIT_HP = () => avgFights(k => HIT[k]), FAINT = 0.5;
-const partyTurns = () => 10 * hitsPer();
+// Party heals come every 10 enemies. How many turns that is goes by the species' pace (its higher attack with a nature that
+// raises it, set by ctx()), not by how hard you hit: or a worse nature or ability would seem to keep you in longer
+let PACE = null;
+const partyTurns = () => 10 * avgFights(k => PACE[k]);
 // The attacks you make, worked out once for a grid of HP lost a turn, HP drained a turn and healing move strength
 // (shares of your HP), for each number of attacks to the next party heal
 const LOSS = [0, 0.02, 0.05, 0.08, 0.12, 0.16, 0.2, 0.25, 0.31, 0.38, 0.48, 0.62, 0.85], GAIN = [0, 0.05, 0.1, 0.15, 0.22, 0.32, 0.5], HEALS = [0, 0.2, 0.35, 0.5, 0.67, 0.85, 1];

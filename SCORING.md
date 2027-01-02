@@ -94,6 +94,8 @@ Everything that costs or saves HP is counted in one unit: what a median Pokémon
 loses each turn. By the damage formula, a neutral 80-power same-type hit takes
 25% of its HP from a wild Pokémon and 33% from a trainer's. What your set loses
 each turn decides how many attacks you get between party heals (every 10 waves).
+How many turns that is goes by the species' base stats, so a nature or ability
+that makes you hit harder isn't marked down for reaching the heal in fewer turns.
 
 That is played out turn by turn, from full HP. Each turn you may take a hit
 (small, normal or big), draining gives HP back, up to full, and there's a 4%
